@@ -19,6 +19,7 @@ rqlite on a volume, and an object store of a provider. What follows was not show
 - **No TLS inside the cluster.** The nodes of rqlite, the stores and the services speak without it. Use a network that encrypts if others
   share your cluster.
 - **The token of a service has no audience of its own.** The key service accepts any valid token of the right service account.
-- **No quotas.** Set a ResourceQuota on the namespaces yourself.
+- **No quota unless you ask for one, and none for the stores.** `quota` of `charts/odin` bounds the namespace of an installation.
+  Set a ResourceQuota on the namespace of the stores yourself. The numbers for the profile `small` are counted, not tried.
 - **ClickHouse has no copy.** When its volume is lost, the traces and the record of events are lost.
 - **One node of ClickHouse and one of OpenBao.** When one stops, it is away until Kubernetes has started it again.

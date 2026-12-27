@@ -1676,6 +1676,27 @@
       }
      }
     },
+    "quota": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      },
+      "hard": {
+       "type": "object",
+       "additionalProperties": {
+        "type": [
+         "string",
+         "integer"
+        ]
+       }
+      },
+      "limitRange": {
+       "type": "object"
+      }
+     }
+    },
     "caConfigMapName": {
      "type": "string"
     }
@@ -3035,6 +3056,27 @@
          "backupTooOldAfter": {
           "type": "integer",
           "minimum": 120
+         }
+        }
+       },
+       "quota": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "enabled": {
+          "type": "boolean"
+         },
+         "hard": {
+          "type": "object",
+          "additionalProperties": {
+           "type": [
+            "string",
+            "integer"
+           ]
+          }
+         },
+         "limitRange": {
+          "type": "object"
          }
         }
        },

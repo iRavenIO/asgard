@@ -1622,6 +1622,27 @@
         }
       }
     },
+    "quota": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hard": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        "limitRange": {
+          "type": "object"
+        }
+      }
+    },
     "caConfigMapName": {
       "type": "string"
     }

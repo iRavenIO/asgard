@@ -245,3 +245,13 @@ monitoring:
   labels: {}
   # The alert about a backup that lacks a write older than this many seconds. At least an hour more than a longer rqlite.backupEvery.
   backupTooOldAfter: 300
+
+# Bounds what the pods of this namespace may take, so that one installation on a shared cluster leaves room for the others.
+# README.md, "A quota for the namespace", says which numbers fit and what happens when they are too small.
+quota:
+  # True: the chart makes a ResourceQuota and a LimitRange in the namespace of this release.
+  enabled: false
+  # The `spec.hard` of the ResourceQuota, as it stands: {requests.cpu: "1", requests.memory: 4Gi, limits.memory: 20Gi}
+  hard: {}
+  # The `spec` of the LimitRange, as it stands: {limits: [{type: Container, default: {memory: 256Mi}}]}. Empty: it sets nothing.
+  limitRange: {}

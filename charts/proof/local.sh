@@ -33,6 +33,8 @@ T=$(mktemp -d /tmp/odin-local.XXXXXX)
 more= stores= nodes="0 1 2"
 if [ -n "${RELEASE:-}" ]; then more="$more --set release=$RELEASE"; fi
 if [ "${DISK:-}" = yes ]; then nodes=0 more="$more --set rqlite.nodes=1,rqlite.storage.size=1Gi,rqlite.backupEvery=24h"; fi
+# A quota, counted for this installation as charts/odin/README.md counts: the roll-outs and the jobs of the proof fit in it.
+if [ "${DISK:-}" = yes ]; then more="$more --set-json=quota={\"enabled\":true,\"hard\":{\"requests.cpu\":\"365m\",\"requests.memory\":\"912Mi\",\"limits.memory\":\"4320Mi\"}}"; fi
 if [ "${QUEUE:-}" = small ]; then more="$more --set stores.queue.size=small" stores="--set nats.roomOfEach=small,nats.storage=2Gi"; fi
 odin() { echo "$charts/odin -n odin-north -f $charts/proof/local-north.yaml --set images.registry=$REGISTRY $more"; }
 {

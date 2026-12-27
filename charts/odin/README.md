@@ -247,6 +247,43 @@ Read `kubectl logs <name>-rqlite-0 -c keeper` (and of 1 and 2); the node that le
   the database's own data, or use `restore`.
 - You want an empty database: remove everything below `rqlite/<tenantID>/` in the bucket and set `rqlite.expectData: false`.
 
+## A quota for the namespace
+
+On a shared cluster, `quota` bounds what one installation takes. It is off by default. These numbers fit an installation with every
+product and the profile `small` of `charts/hlidskjalf`:
+
+```yaml
+quota:
+  enabled: true
+  hard: {requests.cpu: "1", requests.memory: 4Gi, limits.memory: 20Gi}
+  # For pods that are not of this chart: without requests and a memory limit the quota refuses them.
+  limitRange:
+    limits:
+      - {type: Container, defaultRequest: {cpu: 10m, memory: 64Mi}, default: {memory: 256Mi}}
+```
+
+**They are counted from the chart, and not tried on a cluster.** The count is one rolling update, where each Deployment has one
+pod more, with the migration jobs, setup, the watch of the copies and one step of `odin upgrade` at once (its steps run one after
+another), `monitoring` on:
+
+| | Running | One more pod of each Deployment | Jobs | Sum |
+|---|---|---|---|---|
+| `requests.cpu` | 265m | 205m | 360m | 830m |
+| `requests.memory` | 1440Mi | 1120Mi | 544Mi | 3104Mi |
+| `limits.memory` | 7680Mi | 6528Mi | 3712Mi | 17920Mi |
+
+- With other sizes, more copies or your own products count again. The profile `small` stands under your values, and the values of
+  `charts/odin` without it ask for much more.
+- **Do not put `limits.cpu` in `hard`.** No container of the chart has a CPU limit, so every pod would be refused. A default CPU
+  limit in `limitRange` would get round that, and slow every program down to it.
+- Every container, also those that run first and those of the jobs, has `requests.cpu`, `requests.memory` and `limits.memory`.
+  If you give `resources` of your own, give all three: a pod that misses one of those that the quota counts is refused. No pod
+  appears, and `kubectl -n <namespace> get events` says which one is missing.
+- A quota that is too small refuses the new pods too. The roll-out waits and the old pods go on. The jobs of the migrations
+  and of the upgrade fail at their deadline. The setup job has none: it waits without a word until the quota has room.
+- Under plain Helm the jobs before an upgrade run before a changed `quota` is applied. To raise it for a new release, upgrade once
+  with the new quota and the old release first. Argo CD applies the quota first.
+
 ## Know before use
 
 - Writes can be lost: see "What is lost at most". Turn `monitoring` on: it warns when the copies are late and when the memory fills.
