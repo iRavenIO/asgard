@@ -2,6 +2,17 @@
 
 What a person who runs Odin has to know. The newest release is first.
 
+## 0.6.2
+
+**New**
+
+- `appClients` in the chart gives an app its client from the settings of the installation, so that nobody signs in to register it.
+
+**Repaired**
+
+- The pages of documents and the attributes of a user answered "not found" at the address of an installation. The entry did not
+  lead `/odin/v1/documents` and `/heimdall/v1/user-attributes` to their services.
+
 ## 0.6.1
 
 The release 0.6.0 was not published: its upgrade refused to begin from 0.5. Go from 0.5 to 0.6.1 directly.

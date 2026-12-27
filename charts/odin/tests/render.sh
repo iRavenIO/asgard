@@ -10,7 +10,7 @@ helm template north "$chart" -f "$1" --set upgrade.hooks=always | yq -o=json -I=
 on_disk="--set rqlite.nodes=1,rqlite.storage.size=2Gi,rqlite.storage.className=local"
 helm template north "$chart" -f "$1" $on_disk --set rqlite.backupEvery=24h,rqlite.backupAt=08:09,stores.queue.size=small,monitoring.enabled=true | yq -o=json -I=0 'select(. != null)' > "$T/disk"
 helm template north "$chart" -f "$1" --set signInProvidersSecretName=ways,toolClientsSecretName=tools | yq -o=json -I=0 'select(. != null)' > "$T/ways"
-helm template north "$chart" -f "$1" --set 'documents[0].name=example.policy,documents[0].label=Rules,userAttributes[0].name=desk,userAttributes[0].label=Desk,userAttributes[0].type=boolean' | yq -o=json -I=0 'select(. != null)' > "$T/documents"
+helm template north "$chart" -f "$1" --set 'documents[0].name=example.policy,documents[0].label=Rules,userAttributes[0].name=desk,userAttributes[0].label=Desk,userAttributes[0].type=boolean,appClients[0].id=cli_example_app,appClients[0].name=Example,appClients[0].redirect_uris[0]=org.example.app:/callback,appClients[0].direct_signin=true,appClients[0].own_app=true' | yq -o=json -I=0 'select(. != null)' > "$T/documents"
 # refused <words> <arguments ...>
 refused() {
   words=$1

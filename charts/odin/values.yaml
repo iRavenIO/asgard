@@ -219,6 +219,10 @@ signInProvidersSecretName: ""
 # The type is boolean, text or number.
 userAttributes: []
 
+# Apps that get their client from here, at most 20, so that nobody signs in to register them. README, "The client of an app".
+# Each is a public client: [{id: cli_example_app, name: Example, redirect_uris: ["org.example.app:/callback"]}].
+appClients: []
+
 logLevel: info
 
 scheduling:

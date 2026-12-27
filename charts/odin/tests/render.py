@@ -114,4 +114,10 @@ described = [o["metadata"]["name"] for o in named if o["kind"] == "Deployment" a
 words = [json.loads(o["data"]["attributes.json"]) for o in named if o["kind"] == "ConfigMap" and "attributes.json" in o["data"]]
 check(len(described) == 1 and described[0].endswith("heimdall-members") and words == [[{"label": "Desk", "name": "desk", "type": "boolean"}]], f"one service gets the words of the attributes {described} {words}")
 
+# The clients of the apps reach the same service.
+apps = [o["metadata"]["name"] for o in named if o["kind"] == "Deployment" and any(e["name"] == "ODIN_APP_CLIENTS_FILE" for c in o["spec"]["template"]["spec"]["containers"] for e in c.get("env", []))]
+clients = [json.loads(o["data"]["clients.json"]) for o in named if o["kind"] == "ConfigMap" and "clients.json" in o["data"]]
+check(len(apps) == 1 and apps[0].endswith("heimdall-members") and clients == [[{"id": "cli_example_app", "name": "Example", "redirect_uris": ["org.example.app:/callback"], "direct_signin": True, "own_app": True}]], f"one service gets the clients of the apps {apps} {clients}")
+check("app-clients" not in json.dumps(install), "without a word there are none")
+
 sys.exit(1 if failed else 0)

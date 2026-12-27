@@ -57,7 +57,7 @@ spec:
       {{- if eq $name "odin-config" }}
       annotations: {odin/locked: {{ $v.lockedSettings | toJson | sha256sum }}, odin/documents: {{ $v.documents | toJson | sha256sum }}}
       {{- else if eq $name "heimdall-members" }}
-      annotations: {odin/attributes: {{ $v.userAttributes | toJson | sha256sum }}}
+      annotations: {odin/attributes: {{ $v.userAttributes | toJson | sha256sum }}, odin/clients: {{ $v.appClients | toJson | sha256sum }}}
       {{- end }}
     spec:
       {{- if has $product $front }}
@@ -106,6 +106,9 @@ spec:
             {{- if and (eq $name "heimdall-members") $v.userAttributes }}
             - {name: ODIN_USER_ATTRIBUTES_FILE, value: /etc/odin-attributes/attributes.json}
             {{- end }}
+            {{- if and (eq $name "heimdall-members") $v.appClients }}
+            - {name: ODIN_APP_CLIENTS_FILE, value: /etc/odin-clients/clients.json}
+            {{- end }}
             {{- if eq $product "muninn" }}
             - {name: MUNINN_WORK_DIR, value: /work}
             {{- end }}
@@ -130,6 +133,10 @@ spec:
           {{- if and (eq $name "heimdall-members") $v.userAttributes }}
           {{- $mounts = append $mounts (dict "name" "attributes" "mountPath" "/etc/odin-attributes" "readOnly" true) }}
           {{- $volumes = append $volumes (dict "name" "attributes" "configMap" (dict "name" (printf "%s-user-attributes" $v.name))) }}
+          {{- end }}
+          {{- if and (eq $name "heimdall-members") $v.appClients }}
+          {{- $mounts = append $mounts (dict "name" "clients" "mountPath" "/etc/odin-clients" "readOnly" true) }}
+          {{- $volumes = append $volumes (dict "name" "clients" "configMap" (dict "name" (printf "%s-app-clients" $v.name))) }}
           {{- end }}
           {{- if and (eq $name "odin-config") $v.documents }}
           {{- $mounts = append $mounts (dict "name" "documents" "mountPath" "/etc/odin-documents" "readOnly" true) }}
@@ -170,6 +177,16 @@ metadata:
   labels: {{- include "odin.meta" (dict "root" . "component" "heimdall-members") | nindent 4 }}
 data:
   attributes.json: {{ $v.userAttributes | toJson | quote }}
+{{- end }}
+{{- if $v.appClients }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-app-clients
+  labels: {{- include "odin.meta" (dict "root" . "component" "heimdall-members") | nindent 4 }}
+data:
+  clients.json: {{ $v.appClients | toJson | quote }}
 {{- end }}
 {{- if $v.documents }}
 ---

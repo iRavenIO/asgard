@@ -61,6 +61,28 @@ userAttributes: [{name: desk, label: "Example desk", type: boolean}]
 The rights that can be given are in [roles.go of Heimdall](https://github.com/iRavenIO/heimdall/blob/main/internal/domain/roles.go).
 Everything else is refused by the server.
 
+## The client of an app
+
+An app that signs people in has a client. Name it here, and Heimdall makes it within minutes after the start. Nobody has to
+sign in to the console for it.
+
+```yaml
+appClients:
+  - id: cli_example_app                          # you choose it: cli_ and small letters, digits or _
+    name: Example
+    redirect_uris: ["org.example.app:/callback"]
+    direct_signin: true                          # the app signs people in with screens of its own
+    own_app: true                                # an app of the installation's own: it may also manage the person's account
+    scopes: [openid, email, profile, offline_access]
+```
+
+- Each is a public client and has no secret. The client of a server has one, so make it in the console.
+- `own_app` gives the app more than another app has. In the console only the owner can give it. Whoever writes the values can too.
+- A client is made once. After that it is changed in the console, and a change here does nothing. A client that is deleted in
+  the console comes back while it is named here.
+- `logout_uris` and `allowed_origins` are for an app in a browser.
+- The service `heimdall-members` says `client.named` in its log, or `client.not_made` with the id.
+
 ## What the images must be
 
 | Image | Runs as user | Writes to |

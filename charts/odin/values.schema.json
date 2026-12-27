@@ -1466,6 +1466,80 @@
         }
       }
     },
+    "appClients": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name"
+        ],
+        "if": {"required": ["own_app"], "properties": {"own_app": {"const": true}}},
+        "then": {"required": ["direct_signin"], "properties": {"direct_signin": {"const": true}}},
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^cli_[a-z0-9_]{1,40}$",
+            "not": {
+              "enum": [
+                "cli_yggdrasil",
+                "cli_draupnir",
+                "cli_odin_internal"
+              ]
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "redirect_uris": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "logout_uris": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "allowed_origins": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            }
+          },
+          "direct_signin": {
+            "type": "boolean"
+          },
+          "own_app": {
+            "type": "boolean"
+          },
+          "scopes": {
+            "type": "array",
+            "contains": {
+              "const": "openid"
+            },
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
     "signInProvidersSecretName": {
       "anyOf": [
         {
