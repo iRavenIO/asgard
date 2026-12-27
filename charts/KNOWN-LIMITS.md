@@ -12,7 +12,7 @@ rqlite on a volume, and an object store of a provider. What follows was not show
 | Heavy load, and the sizes of the profile `small` under it | Nothing |
 | That the cluster enforces the network policies | That they are rendered |
 | Plain Helm instead of Argo CD | On the same local cluster |
-| A daily copy loaded after the volume is lost | Without a cluster: `charts/odin/tests/disk.sh` |
+| A daily copy loaded after the volume is lost | On a local cluster of kind: `charts/proof/local.sh` with `DISK=yes` |
 
 ## Missing
 

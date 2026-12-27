@@ -1,0 +1,57 @@
+# The first proof (charts/proof/local.sh) on a cluster of kind inside the run. A person starts it; nothing else does, and
+# no rule of the branch waits for it.
+name: Proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The release of Odin whose images are used
+        default: 0.6.2
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local:
+    name: The ways back on a cluster of kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RELEASE: ${{ inputs.release || '0.6.2' }}
+      # A registry of this run, with the images as the releases carry them.
+      REGISTRY: localhost:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - run: go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+      # The installation of the proof runs Heimdall, Odin and Draupnir.
+      - name: Take the images from the releases
+        run: |
+          crane registry serve --address "$REGISTRY" > registry.log 2>&1 &
+          for one in odin heimdall draupnir; do
+            image=odin-$one
+            curl -fsSL --retry 3 -o "$image.tar" \
+              "https://github.com/iRavenIO/$one/releases/download/$RELEASE/$image-$RELEASE.oci.tar"
+            skopeo copy -q --all --preserve-digests --dest-tls-verify=false \
+              "oci-archive:$image.tar:$RELEASE" "docker://$REGISTRY/$image:$RELEASE"
+            rm "$image.tar"
+          done
+      - name: Pull the images the charts name
+        run: |
+          {
+            helm template stores charts/stores -n odin-stores -f charts/proof/local-stores.yaml
+            helm template north charts/odin -n odin-north -f charts/proof/local-north.yaml --set "images.registry=$REGISTRY" \
+              --set "release=$RELEASE" --set rqlite.nodes=1,rqlite.storage.size=1Gi,rqlite.backupEvery=24h
+          } | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\}$/\1/p' | sort -u | while read -r image; do docker pull -q "$image"; done
+      - name: Run the proof
+        run: DISK=yes ENGINE=docker charts/proof/local.sh
