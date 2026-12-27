@@ -156,12 +156,14 @@ quick() {
   SELF=$(http 1) RESTORE_WAIT=60
   curl -sf -K "$T/auth" -o "$T/aside/now.sqlite" "http://$(http 1)/db/backup"
   n=000000000500
+  # The log is read, not the gate: on a fast machine it is closed for a moment only.
+  logged() { cat "$T"/keeper?.log | grep -c "$1" || :; }
+  closed=$(logged 'THE DATABASE IS CLOSED') opened=$(logged 'the database is open')
   cp "$T/aside/now.sqlite" "$T/store/b/rqlite/tnt_test/auto/$n.sqlite"
   sha256sum < "$T/aside/now.sqlite" | cut -c1-64 > "$T/store/b/rqlite/tnt_test/auto/$n.sqlite.sha256"
-  # On a fast machine it is closed for less than a second, so this looks often.
-  i=0; while ready 1 && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done
+  i=0; while [ "$(logged 'THE DATABASE IS CLOSED')" -le "$closed" ] && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done
   [ "$i" -lt 600 ] || no "it was not closed"
-  i=0; until ready 1; do i=$((i + 1)); [ "$i" -gt 60 ] && break; sleep 1; done
+  i=0; until [ "$(logged 'the database is open')" -gt "$opened" ] && ready 1; do i=$((i + 1)); [ "$i" -gt 60 ] && break; sleep 1; done
   if [ "$i" -le 8 ]; then ok "open again after $i seconds"; else no "quick: closed for $i seconds"; fi
   EVERY=1
 }
