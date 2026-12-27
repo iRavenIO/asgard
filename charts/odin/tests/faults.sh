@@ -158,8 +158,9 @@ quick() {
   n=000000000500
   cp "$T/aside/now.sqlite" "$T/store/b/rqlite/tnt_test/auto/$n.sqlite"
   sha256sum < "$T/aside/now.sqlite" | cut -c1-64 > "$T/store/b/rqlite/tnt_test/auto/$n.sqlite.sha256"
-  i=0; while ready 1 && [ "$i" -lt 60 ]; do i=$((i + 1)); sleep 1; done
-  [ "$i" -lt 60 ] || no "it was not closed"
+  # On a fast machine it is closed for less than a second, so this looks often.
+  i=0; while ready 1 && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done
+  [ "$i" -lt 600 ] || no "it was not closed"
   i=0; until ready 1; do i=$((i + 1)); [ "$i" -gt 60 ] && break; sleep 1; done
   if [ "$i" -le 8 ]; then ok "open again after $i seconds"; else no "quick: closed for $i seconds"; fi
   EVERY=1
