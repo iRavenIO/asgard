@@ -1,0 +1,53 @@
+# The installation north of the proof: nothing is reachable from outside the cluster.
+name: north
+baseURL: https://north-entry.odin-north.svc:8443
+# The certificate is from an authority the proof makes for itself (certs.sh).
+caConfigMapName: proof-ca
+tenantID: tnt_01j0000000000000000000000a
+release: 0.5.0
+secretName: north-odin
+images: {registry: registry.example.org/iraven}
+stores:
+  cache: {address: "stores-valkey.odin-stores.svc:6379"}
+  queue: {address: "nats://stores-nats.odin-stores.svc:4222"}
+  keyService: {address: "http://stores-key-service.odin-stores.svc:8200"}
+  objectStore: {endpoint: "http://stores-object-store.odin-stores.svc:9000"}
+  traceStore: {endpoint: "stores-clickhouse.odin-stores.svc:9000"}
+rqlite: {volumeSize: 256Mi, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 768Mi}}, keeper: {resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}}
+upgrade: {workSize: 256Mi, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}}
+entry: {tlsSecretName: north-tls, tlsPort: 8443, copies: 2, behindProxy: false, ingress: {enabled: false}}
+# One small copy of each service: an upgrade still starts the new one before the old one goes.
+products:
+  heimdall:
+    services:
+      auth: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      members: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      keys: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  odin:
+    services:
+      config: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      events: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      mail: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  huginn:
+    services:
+      gateway: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      catalog: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      meter: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      jobs: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  saga:
+    services:
+      ingest: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      query: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      evals: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  muninn:
+    workDirSize: 128Mi
+    services:
+      store: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      data: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      index: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  yggdrasil:
+    services:
+      web: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 128Mi}}}
+  draupnir:
+    services:
+      web: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 128Mi}}}

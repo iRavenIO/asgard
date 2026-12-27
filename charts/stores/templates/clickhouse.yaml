@@ -1,0 +1,96 @@
+{{- if .Values.clickhouse.enabled }}
+{{- $v := .Values.clickhouse }}
+{{- $name := printf "%s-clickhouse" .Release.Name }}
+{{- $c := dict "root" . "name" "clickhouse" "user" 101 }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+data:
+  server.xml: |
+    <clickhouse>
+      <listen_host>0.0.0.0</listen_host>
+      <logger>
+        <level>warning</level>
+        <console>1</console>
+        <log remove="1"/>
+        <errorlog remove="1"/>
+      </logger>
+      <!-- Part of the memory limit of the pod. The rest is for the page cache. -->
+      <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+      <!-- The logs of the server about itself, as its image has them switched on. -->
+      {{- range list "query_log" "trace_log" "query_thread_log" "query_views_log" "part_log" "text_log" "metric_log" "error_log" "query_metric_log" "asynchronous_metric_log" "iceberg_metadata_log" "crash_log" "processors_profile_log" "asynchronous_insert_log" "backup_log" "s3queue_log" "blob_storage_log" }}
+      <{{ . }}><ttl>event_date + INTERVAL {{ $v.logDays }} DAY DELETE</ttl></{{ . }}>
+      {{- end }}
+      <opentelemetry_span_log><engine replace="replace">ENGINE = MergeTree PARTITION BY toYYYYMM(finish_date) ORDER BY (finish_date, finish_time_us) TTL finish_date + INTERVAL {{ $v.logDays }} DAY DELETE</engine></opentelemetry_span_log>
+    </clickhouse>
+  users.xml: |
+    <clickhouse>
+      <users>
+        <default>
+          <password remove="1"/>
+          <password_sha256_hex from_env="ADMIN_HASH"/>
+          <networks replace="replace"><ip>::/0</ip></networks>
+          <access_management>1</access_management>
+        </default>
+      </users>
+    </clickhouse>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: http, port: 8123}, {name: native, port: 9000}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels: {{- include "stores.labels" $c | nindent 8 }}
+      annotations: {odin/config: {{ $v | toJson | sha256sum }}}
+    spec:
+      {{- include "stores.pod" $c | nindent 6 }}
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: clickhouse
+          image: {{ $v.image }}
+          # Not the image's own start: it writes into /etc.
+          command:
+            - sh
+            - -c
+            - |
+              ADMIN_HASH=$(tr -d '\r\n' < /admin/trace-store-password | sha256sum | cut -d ' ' -f 1)
+              export ADMIN_HASH
+              exec clickhouse-server --config-file=/etc/clickhouse-server/config.xml
+          ports: [{name: http, containerPort: 8123}, {name: native, containerPort: 9000}]
+          startupProbe: {httpGet: {path: /ping, port: http}, periodSeconds: 5, failureThreshold: 120}
+          readinessProbe: {httpGet: {path: /ping, port: http}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /ping, port: http}, periodSeconds: 30, timeoutSeconds: 10, failureThreshold: 5}
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/clickhouse}
+            - {name: log, mountPath: /var/log/clickhouse-server}
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/clickhouse-server/config.d/odin.xml, subPath: server.xml, readOnly: true}
+            - {name: config, mountPath: /etc/clickhouse-server/users.d/odin.xml, subPath: users.xml, readOnly: true}
+            - {name: admin, mountPath: /admin, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: {{ $name }}}}
+        - {name: log, emptyDir: {sizeLimit: 1Gi}}
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        - name: admin
+          secret: {secretName: {{ .Values.adminSecretName }}, defaultMode: 0440, items: [{key: trace-store-password, path: trace-store-password}]}
+  {{- include "stores.claim" (dict "root" . "size" $v.storage) | nindent 2 }}
+{{- end }}

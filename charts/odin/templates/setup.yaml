@@ -1,0 +1,77 @@
+# Not on a Helm upgrade, which would need the password of the owner for ever, unless setup.again asks for it.
+{{- if and .Values.setup.enabled (or .Values.setup.again (not .Release.IsUpgrade)) }}
+{{- $v := .Values }}
+{{- $s := $v.setup }}
+{{- $c := dict "root" . "component" "setup" "user" 65532 "product" "odin" }}
+{{- $objects := dict "endpoint" (trimSuffix "/" $v.stores.objectStore.endpoint) "region" $v.stores.objectStore.region "bucket" (include "odin.bucket" .) "access_key" (include "odin.accessKey" .) "secret_key" (dict "file" "/run/secrets/stores/object-store-secret-key") }}
+{{- $trace := dict "endpoint" $v.stores.traceStore.endpoint "secure" $v.stores.traceStore.secure "user" ($v.stores.traceStore.user | default $v.name) "password" (dict "file" "/run/secrets/stores/trace-store-password") }}
+{{- $resources := dict "object_store" $objects "trace_store" $trace }}
+{{- if $s.mail }}
+{{- $mail := deepCopy $s.mail }}
+{{- if $s.mail.user }}{{ $_ := set $mail "password" (dict "file" "/run/secrets/setup/mail-password") }}{{ end }}
+{{- $_ := set $resources "mail" $mail }}
+{{- end }}
+{{- $plan := dict "owner" (dict "email" $s.owner.email "display_name" $s.owner.displayName "password" (dict "file" "/run/secrets/setup/password")) "key_service_warning_read" $s.keyServiceWarningRead "resources" $resources "settings" $s.settings }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-setup
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  annotations: {{- include "odin.past" . | nindent 4 }}
+data:
+  setup.json: {{ $plan | toJson | quote }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $v.name }}-setup-{{ list (include "odin.run" .) $plan $s.secretName | toJson | sha256sum | trunc 8 }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  annotations: {{- include "odin.past" . | nindent 4 }}
+spec:
+  # It needs every service, the entry and the base address, so on a new installation the first tries fail.
+  backoffLimit: 20
+  template:
+    metadata:
+      labels:
+        {{- include "odin.labels" $c | nindent 8 }}
+        odin/small-data: "yes"
+    spec:
+      serviceAccountName: {{ $v.name }}-odin
+      restartPolicy: OnFailure
+      {{- include "odin.pod" $c | nindent 6 }}
+      containers:
+        - name: setup
+          image: {{ include "odin.image" $c }}
+          args: [setup, /etc/odin/setup.json]
+          env:
+            {{- include "odin.env" $c | nindent 12 }}
+            {{- if $v.lockedSettings }}
+            - {name: ODIN_LOCKED_SETTINGS_FILE, value: /etc/odin-locked/locked.json}
+            {{- end }}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          {{- include "odin.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: plan, mountPath: /etc/odin, readOnly: true}
+            - {name: stores, mountPath: /run/secrets/stores, readOnly: true}
+            - {name: setup, mountPath: /run/secrets/setup, readOnly: true}
+            {{- if $v.lockedSettings }}
+            - {name: locked, mountPath: /etc/odin-locked, readOnly: true}
+            {{- end }}
+            {{- if $v.caConfigMapName }}
+            - {name: ca, mountPath: /etc/odin-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        {{- if $v.caConfigMapName }}
+        - {name: ca, configMap: {name: {{ $v.caConfigMapName }}}}
+        {{- end }}
+        - {name: plan, configMap: {name: {{ $v.name }}-setup}}
+        - name: stores
+          secret:
+            secretName: {{ $v.secretName }}
+            defaultMode: 0440
+            items: [{key: object-store-secret-key, path: object-store-secret-key}, {key: trace-store-password, path: trace-store-password}]
+        - {name: setup, secret: {secretName: {{ $s.secretName }}, defaultMode: 0440}}
+        {{- if $v.lockedSettings }}
+        - {name: locked, configMap: {name: {{ $v.name }}-locked-settings}}
+        {{- end }}
+{{- end }}

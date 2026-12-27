@@ -1,0 +1,142 @@
+# The outside systems of Odin, once for each cluster. A value never holds a secret: README.md lists the Secrets.
+# No size here is measured under load.
+
+# The names that may use the stores. A job makes the part of each in every store. A name taken off loses its access, and its
+# data stays until a person deletes it.
+#   name        1 to 16 lower-case letters and digits, beginning with a letter; the same as `name` in charts/odin
+#   secretName  the Secret, in the namespace of this release, with the installation's passwords
+#   namespace   where charts/odin installs it; without it the same as the name
+installations: []
+#  - name: north
+#    secretName: north-stores
+#    # true: the user <name>_odin_grafana of the trace store may sign in. Set it with the setting
+#    # saga.grafana.clickhouse_password of the installation. Without it that user is shut, password or not.
+#    grafana: false
+
+# The Secret with the administrators' credentials of the stores, in the namespace of this release.
+adminSecretName: stores-admin
+
+pullSecretName: ""
+# The class of every volume. Empty: the default of the cluster.
+storageClass: ""
+
+# The machines the pods may run on. No opinion by default.
+scheduling:
+  nodeSelector: {}
+  tolerations: []
+  # Two pods of one store never on one machine. Without it that is only preferred.
+  apart: false
+
+images:
+  curl: docker.io/curlimages/curl:8.24.0
+
+# A store that is off is replaced by `outside`. With `outside.prepare` the job makes the parts there too, with the credentials in
+# the admin Secret; without it a person makes them, as README.md says.
+
+valkey:
+  enabled: true
+  image: docker.io/valkey/valkey:9.2.2-alpine
+  # Set the numbers of nodes before the first installation. Later a person must move the slots.
+  primaries: 3
+  replicasOfEach: 1
+  # What one node may hold. Every installation shares it. A full node refuses writes; there is an alert at 70 percent.
+  maxMemoryMiB: 512
+  storage: 4Gi
+  resources:
+    requests: {cpu: 100m, memory: 768Mi}
+    limits: {memory: 768Mi}
+  outside:
+    # host:port, several separated by a space
+    nodes: ""
+    prepare: false
+
+nats:
+  enabled: true
+  image: docker.io/library/nats:2.12.15-alpine
+  # 1 or 3. With 3 each stream has three copies.
+  nodes: 3
+  # What each installation reserves in each node: full, 6.4 GiB, or small, 1.6 GiB. The programs must know it too: the same word is
+  # `stores.queue.size` of charts/odin, from release 0.5.1 on.
+  roomOfEach: full
+  # The queue may use nine tenths of the volume. With one node the programs of Odin must be 0.5.0 or later: older ones ask for the
+  # room of three.
+  storage: 50Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  outside:
+    # nats://host:port. Nothing can be prepared there: whoever runs it makes an account for each installation.
+    address: ""
+
+clickhouse:
+  enabled: true
+  image: docker.io/clickhouse/clickhouse-server:25.8.33.6-alpine
+  # One node: the tables of the products are not made for more.
+  # How many days it keeps the logs about itself. It has no bound of its own. How long traces stay is a setting of Saga.
+  logDays: 7
+  storage: 100Gi
+  resources:
+    requests: {cpu: 500m, memory: 4Gi}
+    limits: {memory: 8Gi}
+  outside:
+    # The HTTP address, for the job: https://host:8443
+    address: ""
+    adminUser: default
+    prepare: false
+
+objectStore:
+  enabled: true
+  image: docker.io/rustfs/rustfs:1.1.0
+  # 1, or 4 and more. With 1 a lost volume is lost data.
+  nodes: 4
+  storage: 100Gi
+  region: us-east-1
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  # Huginn and Saga give programs signed addresses of this store. Programs outside the cluster can use them only if the store has an
+  # address there, and charts/odin must then have that address as `stores.objectStore.endpoint`.
+  ingress:
+    enabled: false
+    # Who may reach port 9000 then: name the ingress (a list of peers of a NetworkPolicy). Empty: everybody.
+    from: []
+    className: ""
+    host: ""
+    tlsSecretName: ""
+    annotations: {}
+  outside:
+    # https://host. The job can prepare RustFS only. In the store of a cloud make a bucket and a key for each installation by hand,
+    # and give them to charts/odin as `stores.objectStore`. The administrator's key is then used for the backup of the key service only.
+    address: ""
+    prepare: false
+
+keyService:
+  enabled: true
+  image: docker.io/openbao/openbao:2.7.3
+  # One node. Without its data, or without the unseal key, nothing that was sealed opens again.
+  storage: 5Gi
+  # The name of the unseal key. Change it whenever the key changes.
+  unsealKeyID: "1"
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  backup:
+    # A daily copy of its data in the object store, one for each day of the week.
+    enabled: true
+    schedule: "17 3 * * *"
+    bucket: odin-key-service
+  # The address of the cluster's API, as the key service reaches it.
+  kubernetesHost: https://kubernetes.default.svc
+  outside:
+    address: ""
+    prepare: false
+
+networkPolicy:
+  enabled: true
+  # Who may read metrics. A list of peers of a NetworkPolicy.
+  monitoring: []
+
+# Needs the Prometheus operator.
+alerts:
+  enabled: false
+  labels: {}

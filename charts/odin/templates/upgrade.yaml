@@ -1,0 +1,86 @@
+{{- if include "odin.upgrading" . }}
+# `odin upgrade` of the new release: check, backup and expand before the services are replaced, wait and finish after it. A
+# step that fails stops the roll-out: the old services keep running. Each step can be run again.
+{{- $v := .Values }}
+{{- $run := include "odin.run" . }}
+{{- $m := dict "root" . "component" "odin-upgrade" "user" 65532 "product" "odin" }}
+{{- if $v.lockedSettings }}
+---
+# The locked settings as the new release has them: the other ConfigMap is replaced only later.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-upgrade-locked
+  labels: {{- include "odin.meta" $m | nindent 4 }}
+  annotations: {{- include "odin.before" (dict "root" . "wave" "-7" "weight" "-40") | nindent 4 }}
+data:
+  locked.json: {{ $v.lockedSettings | toJson | quote }}
+{{- end }}
+{{- $steps := list }}
+{{- if $v.upgrade.settle }}{{ $steps = append $steps (dict "step" "settle" "wave" "-6" "weight" "-30" "after" false) }}{{ end }}
+{{- $steps = concat $steps (list
+  (dict "step" "check" "wave" "-5" "weight" "-25" "after" false)
+  (dict "step" "backup" "wave" "-4" "weight" "-20" "after" false)
+  (dict "step" "expand" "wave" "-3" "weight" "-15" "after" false)
+  (dict "step" "wait" "wave" "1" "weight" "10" "after" true)
+  (dict "step" "finish" "wave" "2" "weight" "20" "after" true)) }}
+{{- if not $v.upgrade.finish }}{{ $steps = initial $steps }}{{ end }}
+{{- range $s := $steps }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $v.name }}-upgrade-{{ $s.step }}-{{ $run }}
+  labels: {{- include "odin.meta" $m | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ $s.wave | quote }}
+    {{- include "odin.past" . | nindent 4 }}
+    {{- if $.Release.IsUpgrade }}
+    helm.sh/hook: {{ ternary "post-upgrade" "pre-upgrade" $s.after }}
+    helm.sh/hook-weight: {{ $s.weight | quote }}
+    helm.sh/hook-delete-policy: before-hook-creation
+    {{- end }}
+spec:
+  # Status 2 is a refusal, and also "another upgrade job runs": the lock of a pod that was lost stays for up to a minute. So a
+  # step is tried again, with growing pauses. A true refusal is refused each time and changes nothing.
+  backoffLimit: 6
+  activeDeadlineSeconds: {{ if eq $s.step "wait" }}{{ add $v.upgrade.deadlineSeconds 600 }}{{ else }}{{ $v.upgrade.deadlineSeconds }}{{ end }}
+  template:
+    metadata:
+      labels:
+        {{- include "odin.labels" $m | nindent 8 }}
+        odin/small-data: "yes"
+    spec:
+      serviceAccountName: {{ $v.name }}-odin-migrate
+      restartPolicy: Never
+      {{- include "odin.pod" $m | nindent 6 }}
+      containers:
+        - name: upgrade
+          image: {{ include "odin.image" $m }}
+          args: [upgrade, {{ $s.step }}{{ if $v.upgrade.oldCopiesChecked }}, --old-copies-checked{{ end }}]
+          env:
+            {{- include "odin.env" $m | nindent 12 }}
+            {{- if $v.lockedSettings }}
+            - {name: ODIN_LOCKED_SETTINGS_FILE, value: /etc/odin/locked.json}
+            {{- end }}
+          resources: {{- toYaml $v.upgrade.resources | nindent 12 }}
+          {{- include "odin.container" $m | nindent 10 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if $v.lockedSettings }}
+            - {name: locked, mountPath: /etc/odin, readOnly: true}
+            {{- end }}
+            {{- if $v.caConfigMapName }}
+            - {name: ca, mountPath: /etc/odin-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        {{- if $v.caConfigMapName }}
+        - {name: ca, configMap: {name: {{ $v.caConfigMapName }}}}
+        {{- end }}
+        # The backup is read back into a file here before it counts. In memory, like the data itself.
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: {{ $v.upgrade.workSize }}}}
+        {{- if $v.lockedSettings }}
+        - {name: locked, configMap: {name: {{ $v.name }}-upgrade-locked}}
+        {{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,76 @@
+{{- if .Values.monitoring.enabled }}
+{{- $v := .Values }}
+{{- $c := dict "root" . "component" "monitoring" }}
+{{- $where := printf "namespace=%q" .Release.Namespace }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $v.name }}-services
+  labels:
+    {{- include "odin.meta" $c | nindent 4 }}
+    {{- with $v.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ $v.name }}, app.kubernetes.io/part-of: odin}
+    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [entry, rqlite, yggdrasil-web, draupnir-web]}]
+  podMetricsEndpoints: [{port: internal, path: /metrics}]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $v.name }}-alerts
+  labels:
+    {{- include "odin.meta" $c | nindent 4 }}
+    {{- with $v.monitoring.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: odin-{{ $v.name }}
+      rules:
+        - alert: OdinServiceDown
+          expr: kube_deployment_status_replicas_available{ {{- $where }}, deployment=~"{{ $v.name }}-.*"} == 0 and kube_deployment_spec_replicas > 0
+          for: 2m
+          labels: {severity: critical, installation: {{ $v.name }}}
+          annotations: {summary: {{ "No copy of {{ $labels.deployment }} is ready" | quote }}}
+        - alert: OdinServiceLacksCopies
+          expr: kube_deployment_status_replicas_available{ {{- $where }}, deployment=~"{{ $v.name }}-.*"} < kube_deployment_spec_replicas
+          for: 15m
+          labels: {severity: warning, installation: {{ $v.name }}}
+          annotations: {summary: {{ "{{ $labels.deployment }} has had too few copies for 15 minutes" | quote }}}
+        # The data of rqlite that lies in memory counts here. A node that is full stops.
+        - alert: OdinSmallDataFilling
+          expr: container_memory_working_set_bytes{ {{- $where }}, pod=~"{{ $v.name }}-rqlite-.*", container="rqlite"} / on(namespace, pod, container) kube_pod_container_resource_limits{resource="memory"} > 0.7
+          for: 5m
+          labels: {severity: critical, installation: {{ $v.name }}}
+          annotations: {summary: {{ "{{ $labels.pod }} uses more than 70 percent of its memory" | quote }}}
+        {{- if gt (int $v.rqlite.nodes) 1 }}
+        - alert: OdinSmallDataNodeDown
+          expr: kube_statefulset_status_replicas_ready{ {{- $where }}, statefulset="{{ $v.name }}-rqlite"} < 3
+          for: 5m
+          labels: {severity: warning, installation: {{ $v.name }}}
+          annotations: {summary: "rqlite lacks a node. When one more stops, nothing can be written"}
+        {{- end }}
+        - alert: OdinSmallDataStopped
+          expr: kube_statefulset_status_replicas_ready{ {{- $where }}, statefulset="{{ $v.name }}-rqlite"} < {{ ternary 2 1 (gt (int $v.rqlite.nodes) 1) }}
+          for: 1m
+          labels: {severity: critical, installation: {{ $v.name }}}
+          annotations: {summary: "rqlite has no majority. Nothing can be written"}
+        - alert: OdinBackupTooOld
+          expr: kube_job_status_failed{ {{- $where }}, job_name=~"{{ $v.name }}-backup-watch-.*"} > 0
+          for: 6m
+          labels: {severity: critical, installation: {{ $v.name }}}
+          annotations: {summary: "The newest backup of rqlite lacks writes. If its data is lost now, they are lost too"}
+        - alert: OdinJobFailed
+          expr: kube_job_failed{ {{- $where }}, job_name=~"{{ $v.name }}-(upgrade-.*|[a-z]+-migrate-.*|setup-.*)", condition="true"} > 0
+          for: 1m
+          labels: {severity: critical, installation: {{ $v.name }}}
+          annotations: {summary: {{ "The job {{ $labels.job_name }} failed" | quote }}}
+        - alert: OdinTraceStoreAway
+          expr: min by (namespace) (odin_trace_store_ready{ {{- $where }}, pod=~"{{ $v.name }}-odin-events-.*"}) == 0
+          for: 15m
+          labels: {severity: warning, installation: {{ $v.name }}}
+          annotations: {summary: "The record of events waits in the queue: the trace store does not answer or lacks its tables"}
+{{- end }}

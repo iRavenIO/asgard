@@ -1,0 +1,33 @@
+{
+  "key_service_warning_read": true,
+  "owner": {
+    "display_name": "Owner",
+    "email": "owner@north.example.org",
+    "password": {
+      "file": "/run/secrets/setup/password"
+    }
+  },
+  "resources": {
+    "object_store": {
+      "access_key": "odin-north",
+      "bucket": "odin-north",
+      "endpoint": "https://objects.example.org",
+      "region": "us-east-1",
+      "secret_key": {
+        "file": "/run/secrets/stores/object-store-secret-key"
+      }
+    },
+    "trace_store": {
+      "endpoint": "stores-clickhouse.stores.svc:9000",
+      "password": {
+        "file": "/run/secrets/stores/trace-store-password"
+      },
+      "secure": false,
+      "user": "north"
+    }
+  },
+  "settings": {
+    "odin.brand.name": "North",
+    "saga.capture": "facts"
+  }
+}

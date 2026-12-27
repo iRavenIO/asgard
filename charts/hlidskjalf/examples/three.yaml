@@ -1,0 +1,26 @@
+# Three installations side by side, the same as charts/odin/installations. Every address, tenant and owner is made up.
+release: 0.5.2
+charts: {repoURL: registry.example.org/charts}
+images: {registry: registry.example.org/iraven}
+stores:
+  objectStore: {ingress: {enabled: true, className: nginx, host: objects.example.org, tlsSecretName: objects-tls}}
+common:
+  entry:
+    from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress}}}]
+    ingress: {className: nginx}
+installations:
+  - name: north
+    host: north.example.org
+    tenantID: tnt_01j0000000000000000000000a
+    owner: {email: owner@north.example.org, displayName: Owner, keyServiceWarningRead: true}
+    values: {setup: {settings: {odin.brand.name: North}}}
+  - name: south
+    host: south.example.org
+    tenantID: tnt_01j0000000000000000000000b
+    owner: {email: owner@south.example.org, displayName: Owner, keyServiceWarningRead: true}
+    values: {setup: {settings: {odin.brand.name: South}}}
+  - name: east
+    host: east.example.org
+    tenantID: tnt_01j0000000000000000000000c
+    owner: {email: owner@east.example.org, displayName: Owner, keyServiceWarningRead: true}
+    values: {setup: {settings: {odin.brand.name: East}}}

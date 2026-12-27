@@ -1,0 +1,238 @@
+# One installation of Odin. A value never holds a secret: README.md lists the Secrets.
+# No size here is measured under load.
+
+# 1 to 16 lower-case letters and digits, beginning with a letter; the same as in the list of charts/stores. Every object and every
+# part of a store has this name. It never changes after the installation.
+name: ""
+# The address people and programs use, without a path: https://ai.example.org
+baseURL: ""
+# tnt_ and a ULID of 26 characters, made once. It never changes after the installation.
+tenantID: ""
+# The release of Odin: the tag of every image of the products.
+release: ""
+
+# The Secret with the passwords of this installation in the stores and in rqlite, in the namespace of this release.
+secretName: ""
+
+images:
+  # Where the images of the products are: registry.example.org/iraven gives
+  # registry.example.org/iraven/odin-<product>:<release>, and odin-console for Yggdrasil.
+  registry: ""
+  # The digests of those images, by product: {heimdall: "sha256:..."}. A pod then runs exactly that image.
+  digests: {}
+  pullSecretName: ""
+  # The front end at /. An installation with its own image of the portal names it here in full.
+  draupnir: ""
+  entry: docker.io/nginxinc/nginx-unprivileged:1.30.6-alpine
+  rqlite: docker.io/rqlite/rqlite:10.9.1
+  curl: docker.io/curlimages/curl:8.24.0
+
+# charts/stores prints these after it is installed.
+stores:
+  cache:
+    # host:port, several separated by commas
+    address: ""
+    tls: false
+  queue:
+    # nats://host:port or tls://host:port
+    address: ""
+    # full: 6.4 GiB for the messages of this installation, or small: 1.6 GiB. The same as `nats.roomOfEach` of charts/stores.
+    size: full
+  keyService:
+    address: ""
+    # The key service runs outside this cluster. It then asks the cluster about a service with that service's own token, and the
+    # services get the right to ask.
+    outside: false
+  objectStore:
+    # Huginn and Saga hand out signed addresses that begin with this.
+    endpoint: ""
+    region: us-east-1
+    # Without them odin-<name>, as charts/stores makes them.
+    bucket: ""
+    accessKey: ""
+  traceStore:
+    # The native address, host:port. Used by `setup` only; without `setup` a person gives it in the installer.
+    endpoint: ""
+    secure: false
+    # Without it the name of the installation.
+    user: ""
+
+# Heimdall and Odin are always on. `copies` is a number a person chooses: there is no autoscaler.
+products:
+  heimdall:
+    services:
+      auth: &small
+        copies: 2
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
+      members: *small
+      keys: *small
+  odin:
+    services:
+      config: *small
+      events: *small
+      mail: *small
+  huginn:
+    enabled: true
+    services:
+      gateway: &large
+        copies: 2
+        resources: {requests: {cpu: 250m, memory: 256Mi}, limits: {memory: 1Gi}}
+      catalog: *small
+      meter: *small
+      jobs: *small
+  saga:
+    enabled: true
+    services:
+      ingest: *large
+      query: *small
+      evals: *small
+  muninn:
+    enabled: true
+    # The folder in memory for decrypted data, for each pod. It counts in the memory limit.
+    workDirSize: 256Mi
+    services:
+      store: *large
+      data: *large
+      index: *large
+  yggdrasil:
+    enabled: true
+    services:
+      web: &front
+        copies: 2
+        resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+  draupnir:
+    enabled: true
+    services:
+      web: *front
+
+# With Draupnir off: the product's own front end for sign-in and account. The entry sends to it every path that no product
+# claims, so also /signin, /register, /verify, /reset, /consent, /signed-out and /error, which Heimdall uses.
+frontEnd:
+  # http://service.namespace.svc:3000 or https://app.example.org, without a path
+  address: ""
+
+# The small data. By itself three nodes, all in memory.
+rqlite:
+  # 3, or 1 with `storage` for a server alone: then there is no second copy of the data on it.
+  nodes: 3
+  # Without a size the data lies in memory, and after a stop of all nodes the newest copy in the object store is loaded. With one it
+  # lies on a volume of each node and outlives a restart. Decide it before the first installation: a StatefulSet cannot change it.
+  storage: {size: "", className: ""}
+  # The folder in memory: of the data where it has no volume, and of a copy on its way. Several times the size of the data. A full
+  # one stops the node.
+  volumeSize: 1Gi
+  # The memory limit holds the volume too. A load takes much more than the data: 1Gi is enough for 100 MB of data, 2Gi for
+  # 250 MB, 4Gi for 600 MB (measured with 100 and 300 MB; see README.md).
+  resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {memory: 2Gi}}
+  # How often the changed data is copied to the object store, under a new key each time: 1m, or 24h. More than 5 minutes needs one
+  # node with `storage`: without a volume that would be lost with every restart.
+  backupEvery: 1m
+  # The hour of the copy of the day in UTC, such as "03:00", with backupEvery: 24h. Empty: a day after the last one.
+  backupAt: ""
+  # All copies of the last hour stay, one an hour for two days, one a day for this many days.
+  keepDays: 14
+  # True: an empty database is never taken for a new installation. Set it after the first installation; then a store that was
+  # emptied or swapped cannot lead to an empty start either.
+  expectData: false
+  # Only when the keeper says that a copy cannot be loaded and you accept losing what was written after the older one: the
+  # number of that copy. Copies up to this number may then be passed over.
+  passOver: 0
+  # The program in each pod that loads and keeps the copies. It holds one copy at a time in a folder in memory, so its limit
+  # is at least the size of the data and 64Mi.
+  keeper:
+    resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 1Gi}}
+  # Never two nodes on one machine. Without it that is only preferred.
+  apart: false
+
+# `odin upgrade`: check, backup and expand before the services are replaced, wait and finish after it.
+upgrade:
+  # auto: when Helm upgrades. always: on every release, for Argo CD, which never says that it upgrades; set it only after the
+  # first installation has ended. never: somebody runs the steps by hand.
+  hooks: auto
+  # True for the one upgrade where `odin upgrade check` names `odin upgrade settle`.
+  settle: false
+  # False: the upgrade ends before `odin upgrade finish`, and the old release can still come back by `helm rollback`. Upgrade
+  # again with true to finish.
+  finish: true
+  # True where the job says that it cannot list the keys of the cache, after you have seen that no old copy runs.
+  oldCopiesChecked: false
+  # Where the backup is read back, in memory: at least the size of the data. The memory limit holds it.
+  workSize: 1Gi
+  resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 2Gi}}
+  # A step or a migration that takes longer fails. Give `helm upgrade --timeout` more than this.
+  deadlineSeconds: 1500
+
+# A ConfigMap with ca.crt, the authority of certificates you made yourself: every program of a product trusts it too.
+caConfigMapName: ""
+
+entry:
+  # Where there is no ingress: a Secret of type kubernetes.io/tls, and the entry serves https itself, on port 443.
+  tlsSecretName: ""
+  # The port of that service; baseURL names it when it is not 443.
+  tlsPort: 443
+  copies: 2
+  resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {memory: 256Mi}}
+  # Who stands before the entry and writes the caller's address: true for an ingress or a proxy that adds it to X-Forwarded-For,
+  # false where the callers reach the entry itself.
+  behindProxy: true
+  # Who may reach the entry: a list of peers of a NetworkPolicy. Empty: everybody. With `behindProxy` name the ingress here:
+  # whoever else reaches the entry can write a false address.
+  from: []
+  service: {type: ClusterIP, annotations: {}}
+  ingress:
+    enabled: true
+    className: ""
+    tlsSecretName: ""
+    # The ingress must let through long answers, streams and large bodies. For ingress-nginx: proxy-body-size "0",
+    # proxy-buffering "off", proxy-request-buffering "off", proxy-read-timeout "3600".
+    annotations: {}
+
+# Settings that the deployment fixes: names of Odin's settings and their values. Nobody can change them in the console.
+lockedSettings: {}
+
+# Documents of the installation, at most 4, for example the rules of an app: [{name: example.policy, label: "Rules of the app"}].
+# Everybody who is signed in may read one. An admin writes its content, up to 256 KiB, over the network and not here.
+documents: []
+
+# A first installation without the console: `odin setup`. On an installed system it changes nothing.
+setup:
+  enabled: false
+  # True for an upgrade that runs setup once more: where it did not end, after you have corrected its values.
+  again: false
+  owner: {email: "", displayName: ""}
+  # The Secret with the owner's password in the key `password`. If mail has one, it is in the key `mail-password`.
+  secretName: ""
+  # The tick of the owner: without the data of the key service, or without its unseal key, nothing that was sealed opens again.
+  keyServiceWarningRead: false
+  # {host: smtp.example.org, port: 587, from_address: ai@example.org, user: ai}
+  mail: {}
+  # `odin.brand.name` is needed, and with Saga `saga.capture`: facts or content.
+  settings: {}
+
+# The Secret with the file `tools.json` for Heimdall: the bundled tools that sign in through it.
+toolClientsSecretName: ""
+
+# The Secret with the file `providers.json` for Heimdall: outside sign-in providers that a new installation has from its start. README.
+signInProvidersSecretName: ""
+
+# Attributes of a user that a page shows with words, at most 20: [{name: desk, label: "Example desk", type: boolean}].
+# The type is boolean, text or number.
+userAttributes: []
+
+logLevel: info
+
+scheduling:
+  nodeSelector: {}
+  tolerations: []
+
+networkPolicy:
+  enabled: true
+  # Who may read metrics: a list of peers of a NetworkPolicy.
+  monitoring: []
+
+# Needs the Prometheus operator, and kube-state-metrics and cAdvisor for the alerts.
+monitoring:
+  enabled: false
+  labels: {}
+  # The alert about a backup that lacks a write older than this many seconds. At least an hour more than a longer rqlite.backupEvery.
+  backupTooOldAfter: 300

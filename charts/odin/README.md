@@ -1,0 +1,231 @@
+# charts/odin
+
+One installation of Odin for one product, with its own rqlite. Several installations share the stores of `charts/stores` and
+nothing else. Licence: Apache-2.0.
+
+## Before the installation
+
+1. Install `charts/stores` with this installation in its list: the same `name`, and the namespace of this release.
+2. Make the Secret `secretName` in the namespace of this release. The chart never makes, prints or changes one. Use letters,
+   digits, `-` and `_` in passwords.
+
+   | Key | What it is |
+   |---|---|
+   | `rqlite-password` | the user `odin` of this installation's rqlite |
+   | `cache-password`, `queue-password`, `object-store-secret-key` | as in the Secret of `charts/stores` |
+   | `trace-store-password` | as in the Secret of `charts/stores`; needed with `setup` |
+
+3. Make the other Secrets you use: `images.pullSecretName`; `entry.ingress.tlsSecretName`; `setup.secretName` with `password` and,
+   if the mail server needs one, `mail-password`; `toolClientsSecretName` with `tools.json`;
+   `signInProvidersSecretName` with `providers.json`.
+
+## Sign-in providers from the start
+
+`providers.json` is a list. Each entry has the fields of a provider in the console, and an `id` that you choose:
+
+```json
+[{"id": "idp_apple", "kind": "apple", "name": "Apple", "client_id": "org.example.app",
+  "client_secret": "{\"team_id\":\"…\",\"key_id\":\"…\",\"private_key\":\"…\"}"}]
+```
+
+- `kind` is `google`, `microsoft`, `apple`, `github` or `oidc`. Only `oidc` needs an `issuer`.
+- An application can name the `id` in a sign-in request (`provider=idp_apple`), so choose the same one for every installation.
+- Heimdall makes a provider once, when no provider has that id. After that you change it in the console. The file changes nothing of it.
+- A provider that you delete in the console comes back while the file names it. Take it out of the Secret first, or switch it off.
+- A wrong entry is left out, and the log of `heimdall-members` says so (`provider.not_made`). The other entries are made.
+
+## Documents of the installation
+
+An app can read one document that holds for everybody who is signed in, such as the rules of a company. Name it in
+`documents`, at most four:
+
+```yaml
+documents: [{name: example.policy, label: "Rules of the app"}]
+```
+
+An admin writes its content, up to 256 KiB, with `PUT /odin/v1/documents/example.policy`. Odin keeps the last ten versions and
+does not read them. **After a copy of the database was loaded,** write each document once more with `?above=<version>`, the last
+version that an app reports: an app may refuse a lower one.
+
+## A person who may do only some things
+
+Give them the role `manager` and lock what a manager may do, or let the owner write it in the console:
+
+```yaml
+lockedSettings:
+  heimdall.manager.rights: [heimdall.users.read, "heimdall.users.attribute.write:desk", "odin.documents.write:example.policy"]
+  heimdall.members.roles: [admin, manager]     # the roles that may be given here
+userAttributes: [{name: desk, label: "Example desk", type: boolean}]
+```
+
+The rights that can be given are in [roles.go of Heimdall](https://github.com/iRavenIO/heimdall/blob/main/internal/domain/roles.go).
+Everything else is refused by the server.
+
+## What the images must be
+
+| Image | Runs as user | Writes to |
+|---|---|---|
+| `odin-heimdall`, `odin-odin`, `odin-huginn`, `odin-saga`, `odin-muninn` | 65532 | the folders the chart mounts: `/tmp` of the upgrade jobs, the work folder of Muninn |
+| `odin-console`, `odin-draupnir` | 65532 | mounted folders only |
+| `images.entry` (nginx, unprivileged) | 101 | `/tmp` |
+| `images.rqlite`, `images.curl` | 1000 | mounted folders only |
+
+The root of every container is read-only. Each image of a product is Apache-2.0: it carries `/LICENSE` and the label
+`org.opencontainers.image.licenses`. Pin an image of another maker as `name:tag@sha256:...`; `crane digest <name:tag>` tells
+the digest. The values name tags only, because nothing was looked up in a registry.
+
+## Install
+
+    helm install north charts/odin -n north -f my-values.yaml
+
+These values are needed: `name`, `baseURL`, `tenantID`, `release`, `secretName`, `images.registry` and the addresses in `stores`.
+In the list of `charts/stores`, an installation without a namespace is in the namespace called `name`.
+
+`installations/` holds the values of three installations and, for each, the file of `odin setup` that the chart makes of
+them. Every address, tenant and owner there is made up.
+
+## Switch a product on or off
+
+Set `products.<product>.enabled` and run `helm upgrade`. Heimdall and Odin are always on. Without Draupnir give
+`frontEnd.address`: the entry then sends /signin, /verify, /reset and every other path that no product claims to that front end.
+The entry asks for that address while it runs and starts without it. Give it as `service.namespace.svc`, as a service of this
+namespace, or as a name the cluster can look up anywhere.
+
+## Upgrade
+
+Change `release` and run `helm upgrade --timeout 40m`, one release at a time. A chart from a registry belongs to one release:
+take the chart with the same version. The chart runs `odin upgrade`: `check`, `backup`
+and `expand`, then the migrations of each product, all before anything else changes. When one of these fails, the upgrade ends
+and the old release keeps running. After the services are replaced it runs `wait` and `finish`. When one of those fails, the
+new release runs and the installation still says that an upgrade was begun: correct the cause and run `helm upgrade` again.
+With `upgrade.finish: false` the upgrade ends before `finish`; upgrade again with `true` when you are sure.
+
+Read the log of the failed job before you try again. Two values help where it asks: `upgrade.settle` when `check` names
+`odin upgrade settle`, and `upgrade.oldCopiesChecked` when a job cannot see the old copies and you have seen that none runs.
+
+`helm rollback` runs no `odin upgrade` step and undoes nothing. Going back to revision 1 also makes the migration jobs of
+that release, and its setup job, again: there they are ordinary objects. Before `finish`, the old release runs on the new tables: go back to it
+freely. After `finish` the old release refuses to start, and only the backup leads back: scale the services to 0, `restore` the backup
+that `odin upgrade backup` named (below), remove the entry `<name>:odin:install` from the cache,
+which still names the new release, and install the old release again.
+
+With Argo CD a failed job stays, and each later sync meets it again: delete it (`kubectl delete job <name>`) once you have
+corrected the cause.
+
+The finished jobs of earlier releases stay, for their logs. From 0.5.3 Argo CD does not count them as a difference. The jobs made
+by an older release still count. Mark them once, after the upgrade to 0.5.3, or delete them:
+`kubectl -n <namespace> annotate job --all argocd.argoproj.io/compare-options=IgnoreExtraneous --overwrite`. Do the same for the
+ConfigMap `<name>-setup` when setup is off now.
+
+A copy that an upgrade made is deleted 90 days later, except while its upgrade has not ended.
+
+Setup makes the owner through `baseURL`. So the address must lead to this cluster, with its certificate and ingress, before the
+installation starts. Setup first asks the address who it is, for up to five minutes, and sends the owner's password only when this
+installation answers. After that it fails and says so; nothing was sent, and it can run again.
+
+Where setup did not end, for example with a wrong mail address, correct the value and upgrade with `setup.again: true`.
+
+With Argo CD set `upgrade.hooks: always` after the first installation: Argo CD never says that it upgrades.
+
+## The small data
+
+### How large it may be
+
+A copy of the database takes little memory, a load takes much. A database that is too large for the limit is copied but
+cannot be loaded, so keep it below this table. The rows for 100 and 300 MB were measured with `rqlited` 10.9.1 on one node
+(its process took 690 MiB and 1420 MiB, its folder 200 MB and 600 MB); the other sizes are reckoned from them.
+
+| `rqlite.resources.limits.memory` | largest database | `rqlite.volumeSize`, at least | `rqlite.keeper` memory limit, at least |
+|---|---|---|---|
+| 768Mi | 60 MB | 256Mi | 128Mi |
+| 1Gi | 100 MB | 384Mi | 192Mi |
+| 2Gi | 250 MB | 768Mi | 384Mi |
+| 4Gi | 600 MB | 2Gi | 768Mi |
+
+### In memory or on a disk
+
+| | `nodes` | `storage.size` | Every node stops | One machine is lost |
+|---|---|---|---|---|
+| In memory, as it comes | 3 | none | the newest copy is loaded | the other two go on |
+| On a disk, three machines | 3 | such as 1Gi | nothing is lost | the other two go on |
+| On a disk, one machine | 1 | such as 1Gi | nothing is lost | the newest copy is loaded |
+
+With one node on a disk `rqlite.backupEvery: 24h` is allowed, so that the object store gets one copy a day and not one a minute.
+The first copy is made within a minute after the tables of the products are there, and a copy that failed is tried again every
+minute. `backupAt: "03:00"` gives the daily copy an hour, in UTC. After a restart
+one is made at once too, if the data has changed. `storage` sets the size of the volume and its class. Choose before the first installation: Kubernetes does not let a
+StatefulSet change its volumes. To change it later, make a copy, delete the StatefulSet, and upgrade: the copy is loaded.
+
+To have a copy made now, touch a file in every pod of rqlite, and read in the log of the keeper that it kept one:
+
+    kubectl -n <namespace> exec <name>-rqlite-0 -c keeper -- touch /tmp/keeper/wake
+
+### The copies
+
+rqlite keeps its data in memory or on its volume. A program beside each node, the keeper, copies the database to the bucket whenever it changed,
+each time under a new key below `rqlite/<tenantID>/auto/`, with a checksum. The key is a number that only grows and that the
+database holds too: no clock decides which copy is the newest, and a database that is behind a copy is closed and loads it.
+It keeps all copies of the last hour, one an hour for two
+days and one a day for `rqlite.keepDays`.
+
+An empty database is not ready until it has been filled with the newest copy that is whole. A half or broken copy is passed
+over, and the log of the keeper says which. The database starts empty only where the store answers and holds no sign of
+earlier data. Set `rqlite.expectData: true` after the first installation: then it never starts empty.
+
+### What is lost at most
+
+A copy is made every `rqlite.backupEvery` (one minute) when the data changed. The table is for three nodes in memory. With
+`rqlite.storage` a stop loses nothing, and a lost volume of a single node loses what was written after the newest copy: with
+`24h` up to a day.
+
+| What happens | What is lost |
+|---|---|
+| One node of rqlite stops or is replaced | Nothing. |
+| Two nodes are lost and the third is up to date | Nothing. |
+| Two nodes are lost and the third was behind or cut off | What was written after the newest copy, and what was written into the old data until the database closed. |
+| All three stop | What was written after the newest copy: about a minute, longer while the object store takes no copy. |
+| The newest copy is broken or half, and all three stop | What was written after the newest whole copy. |
+| A copy cannot be given or is refused, and you set `rqlite.passOver` | What was written after the older copy that is loaded. |
+| You use `restore` | What was written after that backup was made. |
+
+One gap stays. The node that loads asks directly before the load whether it still leads and the gate is as it was. If the lead
+moves to another node, that one opens the database, people write, and the lead moves back, all within the upload of one copy,
+then those writes are lost. It takes two changes of the lead within a few seconds.
+
+### Loading a backup
+
+One command, in any pod of rqlite. It takes the key of a copy in the bucket (such as the backup of `odin upgrade`,
+`<tenantID>/odin/backup/<name>.sqlite`), a file in the pod, or `-` for standard input:
+
+    kubectl -n <namespace> exec <name>-rqlite-0 -c keeper -- sh /scripts/keeper.sh restore <tenantID>/odin/backup/<name>.sqlite
+    kubectl -n <namespace> exec -i <name>-rqlite-0 -c keeper -- sh /scripts/keeper.sh restore - < backup.sqlite
+
+It makes the backup the newest copy, the database closes, the backup is loaded, and the command says so. Everything written
+since the backup is gone. Stop the services first. Never load anything with `/db/load` yourself: the keeper would load the
+newest copy over it.
+
+### When the pods of rqlite are not ready
+
+Read `kubectl logs <name>-rqlite-0 -c keeper` (and of 1 and 2); the node that leads says why.
+
+- The store does not answer, or the bucket is missing: correct that. Nothing else is needed.
+- No copy is whole, although one is expected: give a good backup to `restore` (see "Loading a backup").
+- A copy cannot be given by the store or is refused by rqlite: after three tries the pod says so (`kubectl describe pod`).
+  Correct the store, or accept the loss of what was written after the older copy and set `rqlite.passOver` to the number the
+  pod names, or use `restore`.
+- A copy ahead of the database is broken: the database stays closed. Set `rqlite.passOver` to the number the pod names to keep
+  the database's own data, or use `restore`.
+- You want an empty database: remove everything below `rqlite/<tenantID>/` in the bucket and set `rqlite.expectData: false`.
+
+## Know before use
+
+- Writes can be lost: see "What is lost at most". Turn `monitoring` on: it warns when the copies are late and when the memory fills.
+- The port on which the nodes of rqlite talk has no password and no TLS: only the network policy guards it. Use a network
+  that enforces policies. Between a program and a store nothing is encrypted unless you give `https`, `rediss` or `tls`.
+- With `rqlite.apart: true` and a machine gone for good, the nodes cannot form a cluster again after a full stop.
+- Switching `stores.keyService.outside` on for an installed release takes two upgrades: the migration jobs need the right
+  that the first one makes. A key service outside gets each service's own token, and each service may then review tokens.
+- Services may call every pod in the cluster: providers and webhooks can be there.
+- Pods call each other through `baseURL`, so they must be able to reach it.
+- With `entry.behindProxy` name the ingress in `entry.from`. Whoever else reaches the entry can write a false caller's address.
+- The sizes in `values.yaml` are guesses until they are measured.

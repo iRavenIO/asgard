@@ -1,0 +1,196 @@
+{{- $v := .Values }}
+{{- $name := printf "%s-entry" $v.name }}
+{{- $c := dict "root" . "component" "entry" "user" 101 }}
+{{- $on := splitList "," (include "odin.products" .) }}
+{{- define "odin.entry" }}
+{{- $v := .Values }}
+{{- $on := splitList "," (include "odin.products" .) }}
+{{- $routes := include "odin.routes" . | fromYamlArray -}}
+pid /tmp/nginx.pid;
+worker_processes 2;
+# Addresses hold tokens (a link of a mail, a shared trace), so no request is written down here. Each service logs its own.
+error_log /dev/stderr crit;
+events { worker_connections 8192; }
+http {
+  access_log off;
+  server_tokens off;
+  default_type application/json;
+  client_body_temp_path /tmp/body;
+  proxy_temp_path /tmp/proxy;
+  fastcgi_temp_path /tmp/fastcgi;
+  uwsgi_temp_path /tmp/uwsgi;
+  scgi_temp_path /tmp/scgi;
+  large_client_header_buffers 4 16k;
+  keepalive_timeout 75s;
+
+  # A service bounds its own bodies and times. An answer may be a stream, so nothing is held back here.
+  client_max_body_size 0;
+  proxy_request_buffering off;
+  proxy_buffering off;
+  proxy_connect_timeout 5s;
+  proxy_read_timeout 3600s;
+  proxy_send_timeout 3600s;
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Host $http_host;
+  {{- if $v.frontEnd.address }}
+  # The front end is asked for again while the entry runs, and the entry starts without it.
+  resolver @RESOLVER@ valid=10s;
+  resolver_timeout 5s;
+  {{- end }}
+  # The services take the last address as the caller's: whoever stands first before Odin writes it, and nobody else.
+  {{- if $v.entry.behindProxy }}
+  map $http_x_forwarded_for $caller { "" $remote_addr; default $http_x_forwarded_for; }
+  {{- else }}
+  map "" $caller { default $remote_addr; }
+  {{- end }}
+  proxy_set_header X-Forwarded-For $caller;
+
+  server {
+    listen 8081;
+    location = /healthz { return 200; }
+  }
+  server {
+    {{- if $v.entry.tlsSecretName }}
+    listen 8080 ssl;
+    ssl_certificate /etc/tls/tls.crt;
+    ssl_certificate_key /etc/tls/tls.key;
+    {{- else }}
+    listen 8080;
+    {{- end }}
+    {{- range $routes }}
+    {{- if has .product $on }}
+    location ~ {{ .path }} { proxy_pass http://{{ $v.name }}-{{ .product }}-{{ .service }}:8080; }
+    {{- end }}
+    {{- end }}
+    # What no service claims, and everything of a product that is off.
+    location ~ ^/(heimdall|odin|huginn|saga|muninn|console|\.well-known/apple-app-site-association)(/|$) {
+      return 404 '{"error":{"code":"not_found","message":"There is nothing at this address.","request_id":"","details":{}}}';
+    }
+    location / {
+      {{- if has "draupnir" $on }}
+      proxy_pass http://{{ $v.name }}-draupnir-web:8080;
+      {{- else }}
+      # The product's own front end: also /signin, /verify and /reset, where Heimdall sends people.
+      {{- $url := urlParse (trimSuffix "/" $v.frontEnd.address) }}
+      {{- $name := $url.host | splitList ":" | first }}
+      {{- $port := trimPrefix $name $url.host | trimPrefix ":" | default (ternary "443" "80" (eq $url.scheme "https")) }}
+      {{- $full := $name }}
+      {{- if hasSuffix ".svc" $name }}{{ $full = printf "%s.@DOMAIN@" $name }}{{ else if not (contains "." $name) }}{{ $full = printf "%s.@SEARCH@" $name }}{{ end }}
+      proxy_set_header Connection "";
+      proxy_set_header Host {{ $url.host }};
+      proxy_set_header X-Forwarded-Host $http_host;
+      proxy_set_header X-Forwarded-For $caller;
+      {{- if eq $url.scheme "https" }}
+      proxy_ssl_server_name on;
+      proxy_ssl_name {{ $name }};
+      proxy_ssl_verify on;
+      proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+      {{- end }}
+      # A name in a variable is looked up when a request comes.
+      set $front_end "{{ $full }}:{{ $port }}";
+      proxy_pass {{ $url.scheme }}://$front_end;
+      {{- end }}
+    }
+  }
+}
+{{ end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+data:
+  nginx.conf: |
+    {{- include "odin.entry" . | nindent 4 }}
+  entry.sh: {{ .Files.Get "files/entry.sh" | toJson }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  {{- with $v.entry.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $v.entry.service.type }}
+  {{- if and (ne $v.entry.service.type "ClusterIP") (not $v.entry.behindProxy) }}
+  # Keeps the caller's address.
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector: {{- include "odin.labels" $c | nindent 4 }}
+  ports: [{name: http, port: {{ ternary $v.entry.tlsPort 80 (ne $v.entry.tlsSecretName "") }}, targetPort: http}]
+{{- if gt (int $v.entry.copies) 1 }}
+---
+# One drain never takes every copy.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+spec:
+  replicas: {{ $v.entry.copies }}
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels: {{- include "odin.labels" $c | nindent 8 }}
+      annotations: {odin/config: {{ printf "%s%s" (include "odin.entry" .) (.Files.Get "files/entry.sh") | sha256sum }}}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "odin.pod" $c | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+      containers:
+        - name: entry
+          image: {{ $v.images.entry }}
+          command: [sh, /etc/odin/entry.sh]
+          lifecycle:
+            # Time to leave the ingress, then the running requests are finished.
+            preStop: {exec: {command: [sh, -c, "sleep 5; nginx -c /tmp/nginx.conf -e /dev/stderr -s quit; sleep 50"]}}
+          ports: [{name: http, containerPort: 8080}, {name: internal, containerPort: 8081}]
+          readinessProbe: {httpGet: {path: /healthz, port: internal}, periodSeconds: 3}
+          livenessProbe: {httpGet: {path: /healthz, port: internal}, periodSeconds: 10, failureThreshold: 6}
+          resources: {{- toYaml $v.entry.resources | nindent 12 }}
+          {{- include "odin.container" $c | nindent 10 }}
+          volumeMounts: [{name: config, mountPath: /etc/odin, readOnly: true}, {name: tmp, mountPath: /tmp}{{ if $v.entry.tlsSecretName }}, {name: tls, mountPath: /etc/tls, readOnly: true}{{ end }}]
+      volumes: [{name: config, configMap: {name: {{ $name }}}}, {name: tmp, emptyDir: {sizeLimit: 64Mi}}{{ if $v.entry.tlsSecretName }}, {name: tls, secret: {secretName: {{ $v.entry.tlsSecretName }}, defaultMode: 0440}}{{ end }}]
+{{- if $v.entry.ingress.enabled }}
+{{- $host := trimPrefix "https://" (trimSuffix "/" $v.baseURL) | splitList ":" | first }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  {{- with $v.entry.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $v.entry.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $host }}]
+      {{- with $v.entry.ingress.tlsSecretName }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ $host }}
+      http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: {{ $name }}, port: {name: http}}}}]}
+{{- end }}

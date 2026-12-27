@@ -1,0 +1,152 @@
+{{- if .Values.nats.enabled }}
+{{- $v := .Values.nats }}
+{{- $name := printf "%s-nats" .Release.Name }}
+{{- $c := dict "root" . "name" "nats" "user" 1000 }}
+{{- $copies := ternary 3 1 (ge (int $v.nodes) 3) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+data:
+  # The server reads its passwords from its configuration, so they are put in when the pod starts, into memory.
+  render.sh: |
+    set -eu
+    umask 077
+    cp /etc/nats-template/nats.conf /run/nats/nats.conf
+    fill() {
+      value=$(tr -d '\r\n' < "$2")
+      case $value in *[!A-Za-z0-9_-]* | '') echo "nats: the password of $1 must be letters, digits, - and _"; exit 1 ;; esac
+      printf 's/%%%s%%/%s/g\n' "$1" "$value" >> /run/nats/fill
+    }
+    : > /run/nats/fill
+    fill ROUTE /admin/queue-route-password
+    {{- range .Values.installations }}
+    fill {{ .name }} /installations/{{ .name }}/queue-password
+    {{- end }}
+    sed -i -f /run/nats/fill /run/nats/nats.conf
+    rm /run/nats/fill
+  nats.conf: |
+    server_name: $POD_NAME
+    port: 4222
+    http_port: 8222
+    max_payload: 8MB
+    jetstream { store_dir: /data, max_memory_store: 64MB, max_file_store: {{ div (mul (regexFind "^[0-9]+" $v.storage | atoi) (ternary 1024 1 (hasSuffix "Gi" $v.storage)) 9) 10 }}MB }
+    {{- if gt (int $v.nodes) 1 }}
+    cluster {
+      name: {{ $name }}
+      port: 6222
+      authorization { user: route, password: "%ROUTE%", timeout: 5 }
+      routes: [
+        {{- range $n := until (int $v.nodes) }}
+        "nats://route:%ROUTE%@{{ $name }}-{{ $n }}.{{ $name }}-nodes.{{ $.Release.Namespace }}.svc:6222"
+        {{- end }}
+      ]
+    }
+    {{- end }}
+    # One account for each installation. The streams and subjects of an account do not exist for another. The room is that of the
+    # streams of odin/pkg/queue, {{ include "stores.queueRoom" . }} bytes, for each of their {{ $copies }} copies.
+    {{- if .Values.installations }}
+    accounts {
+      {{- range .Values.installations }}
+      {{ .name }} {
+        jetstream { max_memory: 0, max_file: {{ mul (include "stores.queueRoom" $ | int64) $copies }} }
+        users: [ { user: "{{ .name }}", password: "%{{ .name }}%" } ]
+      }
+      {{- end }}
+    }
+    {{- else }}
+    # No installation yet, so nobody but the route's user may connect.
+    authorization { user: route, password: "%ROUTE%" }
+    {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: queue, port: 4222}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-nodes
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: queue, port: 4222}, {name: routes, port: 6222}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-nodes
+  replicas: {{ $v.nodes }}
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+  {{- /* Only what the nodes read: another change of an entry restarts nothing. */}}
+  {{- $read := list }}
+  {{- range .Values.installations }}{{ $read = append $read (pick . "name" "secretName") }}{{ end }}
+  template:
+    metadata:
+      labels: {{- include "stores.labels" $c | nindent 8 }}
+      # A change of the list restarts the nodes one after the other. A new password in a Secret needs a restart by hand.
+      annotations: {odin/config: {{ list $v $read | toJson | sha256sum }}}
+    spec:
+      {{- include "stores.pod" $c | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        - name: render
+          image: {{ $v.image }}
+          command: [sh, /etc/nats-template/render.sh]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nats-template, readOnly: true}
+            - {name: run, mountPath: /run/nats}
+            - {name: admin, mountPath: /admin, readOnly: true}
+            {{- range .Values.installations }}
+            - {name: of-{{ .name }}, mountPath: /installations/{{ .name }}, readOnly: true}
+            {{- end }}
+      containers:
+        - name: nats
+          image: {{ $v.image }}
+          command: [nats-server, -c, /run/nats/nats.conf]
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+          ports: [{name: queue, containerPort: 4222}, {name: routes, containerPort: 6222}, {name: monitor, containerPort: 8222}]
+          startupProbe: {httpGet: {path: /healthz, port: monitor}, periodSeconds: 5, failureThreshold: 120}
+          readinessProbe: {httpGet: {path: '/healthz?js-server-only=true', port: monitor}, periodSeconds: 10, timeoutSeconds: 5}
+          livenessProbe: {httpGet: {path: '/healthz?js-enabled-only=true', port: monitor}, periodSeconds: 30, timeoutSeconds: 5}
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: run, mountPath: /run/nats, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: {{ $name }}}}
+        - {name: run, emptyDir: {medium: Memory, sizeLimit: 4Mi}}
+        - name: admin
+          secret: {secretName: {{ .Values.adminSecretName }}, defaultMode: 0440, items: [{key: queue-route-password, path: queue-route-password}]}
+        {{- range .Values.installations }}
+        - name: of-{{ .name }}
+          secret: {secretName: {{ .secretName }}, defaultMode: 0440, items: [{key: queue-password, path: queue-password}]}
+        {{- end }}
+  {{- include "stores.claim" (dict "root" . "size" $v.storage) | nindent 2 }}
+{{- end }}

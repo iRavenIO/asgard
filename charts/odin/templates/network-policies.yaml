@@ -1,0 +1,115 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $v := .Values }}
+{{- $meta := include "odin.meta" (dict "root" . "component" "network") }}
+{{- $ours := dict "app.kubernetes.io/instance" $v.name "app.kubernetes.io/part-of" "odin" }}
+{{- $entry := dict "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/name" "entry") $ours)) }}
+{{- $dns := dict "ports" (list (dict "port" 53 "protocol" "UDP") (dict "port" 53 "protocol" "TCP")) }}
+# Nothing reaches a pod of this installation but what a policy below names.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $v.name }}-closed
+  labels: {{- $meta | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: "-8"}
+spec:
+  podSelector: {matchLabels: {{ $ours | toJson }}}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $v.name }}-entry
+  labels: {{- $meta | nindent 4 }}
+spec:
+  podSelector: {{- $entry.podSelector | toYaml | nindent 4 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: 8080}]
+      {{- with $v.entry.from }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+  egress:
+    - {{ $dns | toJson }}
+    - to: [{podSelector: {matchLabels: {{ $ours | toJson }}}}]
+      ports: [{port: 8080}]
+    {{- if $v.frontEnd.address }}
+    # The product's own front end may be anywhere but at the metadata address of a cloud.
+    - to:
+        - {ipBlock: {cidr: 0.0.0.0/0, except: [169.254.0.0/16, 100.100.100.200/32, 168.63.129.16/32]}}
+        - {ipBlock: {cidr: "::/0", except: ["fe80::/10", "fd00:ec2::254/128"]}}
+        - {namespaceSelector: {}}
+    {{- end }}
+---
+# The public port of the services: the entry, and the front ends that ask Odin for the brand.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $v.name }}-services
+  labels: {{- $meta | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{ $ours | toJson }}
+    matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [entry, rqlite]}]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - {{ $entry | toJson }}
+        - podSelector: {matchLabels: {{ $ours | toJson }}, matchExpressions: [{key: app.kubernetes.io/name, operator: In, values: [yggdrasil-web, draupnir-web]}]}
+      ports: [{port: 8080}]
+    # The mail service fetches its templates from the front ends.
+    - from: [{podSelector: {matchLabels: {{ merge (dict "app.kubernetes.io/name" "odin-mail") $ours | toJson }}}}]
+      ports: [{port: 8081}]
+    {{- with $v.networkPolicy.monitoring }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports: [{port: 8081}]
+    {{- end }}
+---
+# Whoever reaches rqlite with its password can run any statement.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $v.name }}-rqlite
+  labels: {{- $meta | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: "-8"}
+spec:
+  podSelector: {matchLabels: {{ merge (dict "app.kubernetes.io/name" "rqlite") $ours | toJson }}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {{ merge (dict "odin/small-data" "yes") $ours | toJson }}}}]
+      ports: [{port: 4001}]
+    - from: [{podSelector: {matchLabels: {{ merge (dict "app.kubernetes.io/name" "rqlite") $ours | toJson }}}}]
+      ports: [{port: 4001}, {port: 4002}]
+---
+# A front end asks Odin for the brand and nobody for anything else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $v.name }}-front-ends
+  labels: {{- $meta | nindent 4 }}
+spec:
+  podSelector: {matchLabels: {{ $ours | toJson }}, matchExpressions: [{key: app.kubernetes.io/name, operator: In, values: [yggdrasil-web, draupnir-web]}]}
+  policyTypes: [Egress]
+  egress:
+    - {{ $dns | toJson }}
+    - to: [{podSelector: {matchLabels: {{ merge (dict "app.kubernetes.io/name" "odin-config") $ours | toJson }}}}]
+      ports: [{port: 8080}]
+---
+# The services call the stores, providers, webhooks and the base address, wherever these are, but never the metadata address of a cloud.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $v.name }}-outward
+  labels: {{- $meta | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: "-8"}
+spec:
+  podSelector: {matchLabels: {{ $ours | toJson }}, matchExpressions: [{key: app.kubernetes.io/name, operator: NotIn, values: [entry, yggdrasil-web, draupnir-web]}]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - {ipBlock: {cidr: 0.0.0.0/0, except: [169.254.0.0/16, 100.100.100.200/32, 168.63.129.16/32]}}
+        - {ipBlock: {cidr: "::/0", except: ["fe80::/10", "fd00:ec2::254/128"]}}
+        # Some networks do not count pods among the addresses above.
+        - {namespaceSelector: {}}
+    # The names, also where a node answers them on a local address.
+    - {{ $dns | toJson }}
+{{- end }}

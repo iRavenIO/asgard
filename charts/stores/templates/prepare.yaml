@@ -1,0 +1,161 @@
+{{- $c := dict "root" . "name" "prepare" "user" 65532 }}
+{{- $name := printf "%s-prepare" .Release.Name }}
+{{- $v := .Values }}
+{{- $cache := or $v.valkey.enabled $v.valkey.outside.prepare }}
+{{- $trace := or $v.clickhouse.enabled $v.clickhouse.outside.prepare }}
+{{- $objects := or $v.objectStore.enabled $v.objectStore.outside.prepare }}
+{{- $keys := or $v.keyService.enabled $v.keyService.outside.prepare }}
+{{- if or $cache $trace $objects $keys }}
+{{- $admin := list }}
+{{- if $cache }}{{ $admin = append $admin "cache-password" }}{{ end }}
+{{- if $trace }}{{ $admin = append $admin "trace-store-password" }}{{ end }}
+{{- if $objects }}{{ $admin = concat $admin (list "object-store-access-key" "object-store-secret-key") }}{{ end }}
+{{- if $v.keyService.outside.prepare }}{{ $admin = append $admin "key-service-token" }}{{ end }}
+{{- $own := list }}
+{{- if $cache }}{{ $own = append $own "cache-password" }}{{ end }}
+{{- if $trace }}{{ $own = append $own "trace-store-password" }}{{ end }}
+{{- if $objects }}{{ $own = append $own "object-store-secret-key" }}{{ end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+data:
+  {{- range $file := list "valkey.sh" "clickhouse.sh" "objectstore.sh" "keyservice.sh" }}
+  {{ $file }}: {{ $.Files.Get (printf "files/%s" $file) | toJson }}
+  {{- end }}
+  # Argo CD syncs only when an object that is no hook changes, so the list stands here too.
+  installations.json: {{ $v.installations | toJson | quote }}
+---
+# Makes the part of each installation in each store. It runs after every installation and upgrade, and is safe to run again.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels: {{- include "stores.labels" $c | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: OnFailure
+      {{- include "stores.pod" $c | nindent 6 }}
+      containers:
+        {{- $mounts := list
+              (dict "name" "scripts" "mountPath" "/scripts" "readOnly" true)
+              (dict "name" "tmp" "mountPath" "/tmp")
+              (dict "name" "admin" "mountPath" "/admin" "readOnly" true)
+              (dict "name" "installations" "mountPath" "/installations" "readOnly" true) }}
+        {{- if $cache }}
+        - name: cache
+          image: {{ $v.valkey.image }}
+          command: [sh, /scripts/valkey.sh]
+          env:
+            - {name: INSTALLATIONS, value: {{ include "stores.names" . | quote }}}
+            - {name: NODES, value: {{ include "stores.valkeyNodes" . | quote }}}
+            - {name: FORM, value: {{ ternary "yes" "no" $v.valkey.enabled | quote }}}
+            - {name: REPLICAS, value: {{ $v.valkey.replicasOfEach | quote }}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts: {{- toYaml $mounts | nindent 12 }}
+        {{- end }}
+        {{- if $trace }}
+        - name: trace-store
+          image: {{ $v.images.curl }}
+          command: [sh, /scripts/clickhouse.sh]
+          env:
+            - {name: INSTALLATIONS, value: {{ include "stores.names" . | quote }}}
+            - {name: ENDPOINT, value: {{ include "stores.clickhouseAddress" . | quote }}}
+            {{- $grafana := list }}
+            {{- range $v.installations }}{{ if .grafana }}{{ $grafana = append $grafana .name }}{{ end }}{{ end }}
+            - {name: GRAFANA, value: {{ join " " $grafana | quote }}}
+            - {name: ADMIN_USER, value: {{ ternary "default" $v.clickhouse.outside.adminUser $v.clickhouse.enabled | quote }}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts: {{- toYaml $mounts | nindent 12 }}
+        {{- end }}
+        {{- if $objects }}
+        - name: object-store
+          image: {{ $v.images.curl }}
+          command: [sh, /scripts/objectstore.sh]
+          env:
+            - {name: INSTALLATIONS, value: {{ include "stores.names" . | quote }}}
+            - {name: ENDPOINT, value: {{ include "stores.objectStoreAddress" . | quote }}}
+            - {name: REGION, value: {{ $v.objectStore.region | quote }}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts: {{- toYaml $mounts | nindent 12 }}
+        {{- end }}
+        {{- if $keys }}
+        {{- $pairs := list }}
+        {{- range $v.installations }}{{ $pairs = append $pairs (printf "%s=%s" .name (default .name .namespace)) }}{{ end }}
+        - name: key-service
+          image: {{ $v.images.curl }}
+          command: [sh, /scripts/keyservice.sh]
+          env:
+            - {name: INSTALLATIONS, value: {{ join " " $pairs | quote }}}
+            - {name: ENDPOINT, value: {{ include "stores.keyServiceAddress" . | quote }}}
+            - {name: KUBERNETES_HOST, value: {{ $v.keyService.kubernetesHost | quote }}}
+            {{- if $v.keyService.enabled }}
+            - {name: ROLE, value: prepare}
+            {{- else }}
+            - {name: OUTSIDE, value: "yes"}
+            {{- end }}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts:
+            {{- toYaml $mounts | nindent 12 }}
+            - {name: account, mountPath: /var/run/secrets/key-service, readOnly: true}
+        {{- end }}
+      volumes:
+        - {name: scripts, configMap: {name: {{ $name }}}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 16Mi}}
+        - name: admin
+          {{- if $admin }}
+          secret:
+            secretName: {{ $v.adminSecretName }}
+            defaultMode: 0440
+            items:
+              {{- range $admin }}
+              - {key: {{ . }}, path: {{ . }}}
+              {{- end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: installations
+          {{- if and $own $v.installations }}
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- range $one := $v.installations }}
+              - secret:
+                  name: {{ $one.secretName }}
+                  items:
+                    {{- range $own }}
+                    - {key: {{ . }}, path: {{ $one.name }}/{{ . }}}
+                    {{- end }}
+              {{- end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if $keys }}
+        - name: account
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+        {{- end }}
+{{- end }}

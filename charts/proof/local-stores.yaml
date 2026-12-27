@@ -1,0 +1,8 @@
+# The stores of the first proof, on a cluster of this computer (local.sh).
+installations:
+  - {name: north, namespace: odin-north, secretName: north-stores}
+valkey: {primaries: 3, replicasOfEach: 0, maxMemoryMiB: 64, storage: 1Gi, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {memory: 128Mi}}}
+nats: {nodes: 1, storage: 10Gi, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 256Mi}}}
+clickhouse: {storage: 5Gi, resources: {requests: {cpu: 50m, memory: 512Mi}, limits: {memory: 1Gi}}}
+objectStore: {nodes: 1, storage: 5Gi, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {memory: 384Mi}}}
+keyService: {storage: 1Gi, resources: {requests: {cpu: 10m, memory: 128Mi}, limits: {memory: 256Mi}}}

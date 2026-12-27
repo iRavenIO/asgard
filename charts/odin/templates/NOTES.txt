@@ -1,0 +1,33 @@
+{{- $v := .Values -}}
+Odin {{ $v.release }} for {{ $v.name }}, at {{ $v.baseURL }}
+On: {{ include "odin.products" . | replace "," ", " }}
+{{ if .Release.IsInstall }}
+On a new installation the services start again until the migrations are done. That takes a minute or two.
+{{ if $v.setup.enabled }}
+The job {{ $v.name }}-setup-... does the installation. When it has ended, the owner signs in at {{ $v.baseURL }}.
+{{- else }}
+Open {{ $v.baseURL }}/console/ and give the setup code. It is in the log of one copy of the config service:
+  kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ $v.name }},app.kubernetes.io/name=odin-config --tail=-1
+{{- end }}
+{{- end }}
+
+An upgrade runs `odin upgrade check`, `backup` and `expand` and the migrations before the services are replaced, and `wait`
+and `finish` after it. A step that fails leaves the old release running: read the log of its job, correct what it names and
+upgrade again. Give `helm upgrade` a `--timeout` of 40m. Where `check` names `odin upgrade settle`, set upgrade.settle for
+that one upgrade. Where a job cannot see the old copies, set upgrade.oldCopiesChecked after you have looked.
+The steps that run by themselves: upgrade.hooks={{ $v.upgrade.hooks }}.{{ if eq $v.upgrade.hooks "auto" }} With Argo CD set it to always after the
+first installation.{{ end }}
+
+{{- if not $v.monitoring.enabled }}
+monitoring is off: nobody learns that the copies of rqlite fail or that its memory fills. Turn it on.
+{{- end }}
+{{- if and $v.setup.enabled .Release.IsInstall }}
+When the setup job has ended, set setup.enabled to false; with Argo CD it would else run again with the next release.
+{{- end }}
+
+{{- if not $v.rqlite.expectData }}
+When the installation has ended, set rqlite.expectData to true and upgrade: from then on an emptied or a swapped store cannot
+lead to an empty start.
+{{- end }}
+
+`helm uninstall` leaves everything this installation has in the shared stores. The backups of rqlite are in the bucket {{ include "odin.bucket" . }} under rqlite/{{ $v.tenantID }}/.

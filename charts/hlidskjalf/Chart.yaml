@@ -1,0 +1,8 @@
+apiVersion: v2
+name: hlidskjalf
+description: The whole of Odin on one cluster, from one list of installations, through Argo CD.
+type: application
+version: 0.1.0
+kubeVersion: ">=1.29.0-0"
+annotations:
+  artifacthub.io/license: Apache-2.0

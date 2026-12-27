@@ -1,0 +1,200 @@
+{{- include "odin.check" . -}}
+{{- $v := .Values }}
+{{- $on := splitList "," (include "odin.products" .) }}
+{{- $front := list "yggdrasil" "draupnir" }}
+{{- range $product := $on }}
+{{- $p := index $v.products $product }}
+{{- if not (has $product $front) }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $v.name }}-{{ $product }}
+  labels: {{- include "odin.meta" (dict "root" $ "component" $product) | nindent 4 }}
+{{- end }}
+{{- range $service, $s := $p.services }}
+{{- $name := printf "%s-%s" $product $service }}
+{{- $c := dict "root" $ "component" $name "user" 65532 "product" $product }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $v.name }}-{{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+spec:
+  selector: {{- include "odin.labels" $c | nindent 4 }}
+  ports: [{name: http, port: 8080}, {name: internal, port: 8081}]
+{{- if gt (int $s.copies) 1 }}
+---
+# One drain never takes every copy.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $v.name }}-{{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $v.name }}-{{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+spec:
+  replicas: {{ $s.copies }}
+  # A copy goes only when a new one is ready, so the old release serves until the migrations are done.
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels:
+        {{- include "odin.labels" $c | nindent 8 }}
+        {{- if not (has $product $front) }}
+        odin/small-data: "yes"
+        {{- end }}
+      {{- if eq $name "odin-config" }}
+      annotations: {odin/locked: {{ $v.lockedSettings | toJson | sha256sum }}, odin/documents: {{ $v.documents | toJson | sha256sum }}}
+      {{- else if eq $name "heimdall-members" }}
+      annotations: {odin/attributes: {{ $v.userAttributes | toJson | sha256sum }}}
+      {{- end }}
+    spec:
+      {{- if has $product $front }}
+      automountServiceAccountToken: false
+      {{- else }}
+      # Its token is how the service signs in to the key service.
+      serviceAccountName: {{ $v.name }}-{{ $product }}
+      {{- end }}
+      {{- include "odin.pod" $c | nindent 6 }}
+      # A stopping service takes 5 seconds to leave the entry and 25 to finish.
+      terminationGracePeriodSeconds: 45
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+      containers:
+        - name: {{ $service }}
+          image: {{ include "odin.image" $c }}
+          {{- if has $product $front }}
+          args: ["-odin=http://{{ $v.name }}-odin-config:8080"]
+          {{- else }}
+          args: [{{ $service }}]
+          env:
+            {{- include "odin.env" $c | nindent 12 }}
+            {{- if and (eq $name "odin-config") $v.lockedSettings }}
+            - {name: ODIN_LOCKED_SETTINGS_FILE, value: /etc/odin/locked.json}
+            {{- end }}
+            {{- if and (eq $name "odin-config") $v.documents }}
+            - {name: ODIN_DOCUMENTS_FILE, value: /etc/odin-documents/documents.json}
+            {{- end }}
+            {{- if eq $name "odin-mail" }}
+            {{- if has "yggdrasil" $on }}
+            - {name: ODIN_YGGDRASIL_INTERNAL_URL, value: "http://{{ $v.name }}-yggdrasil-web:8081"}
+            {{- end }}
+            {{- if has "draupnir" $on }}
+            - {name: ODIN_DRAUPNIR_INTERNAL_URL, value: "http://{{ $v.name }}-draupnir-web:8081"}
+            {{- end }}
+            {{- end }}
+            {{- if and (eq $product "heimdall") $v.toolClientsSecretName }}
+            - {name: ODIN_TOOL_CLIENTS_FILE, value: /etc/odin/tools.json}
+            {{- end }}
+            {{- if and (eq $name "heimdall-members") $v.signInProvidersSecretName }}
+            - {name: ODIN_SIGNIN_PROVIDERS_FILE, value: /etc/odin-providers/providers.json}
+            {{- end }}
+            {{- if and (eq $name "heimdall-members") $v.userAttributes }}
+            - {name: ODIN_USER_ATTRIBUTES_FILE, value: /etc/odin-attributes/attributes.json}
+            {{- end }}
+            {{- if eq $product "muninn" }}
+            - {name: MUNINN_WORK_DIR, value: /work}
+            {{- end }}
+          {{- end }}
+          ports: [{name: http, containerPort: 8080}, {name: internal, containerPort: 8081}]
+          startupProbe: {httpGet: {path: /healthz, port: internal}, periodSeconds: 2, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /readyz, port: internal}, periodSeconds: 3, timeoutSeconds: 3, failureThreshold: 1}
+          livenessProbe: {httpGet: {path: /healthz, port: internal}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {{- toYaml $s.resources | nindent 12 }}
+          {{- include "odin.container" $c | nindent 10 }}
+          {{- $mounts := list }}{{ $volumes := list }}
+          {{- if and (eq $name "odin-config") $v.lockedSettings }}
+          {{- $mounts = append $mounts (dict "name" "locked" "mountPath" "/etc/odin" "readOnly" true) }}
+          {{- $volumes = append $volumes (dict "name" "locked" "configMap" (dict "name" (printf "%s-locked-settings" $v.name))) }}
+          {{- else if and (eq $product "heimdall") $v.toolClientsSecretName }}
+          {{- $mounts = append $mounts (dict "name" "tools" "mountPath" "/etc/odin" "readOnly" true) }}
+          {{- $volumes = append $volumes (dict "name" "tools" "secret" (dict "secretName" $v.toolClientsSecretName "defaultMode" 288 "items" (list (dict "key" "tools.json" "path" "tools.json")))) }}
+          {{- else if eq $product "muninn" }}
+          {{- $mounts = append $mounts (dict "name" "work" "mountPath" "/work") }}
+          {{- $volumes = append $volumes (dict "name" "work" "emptyDir" (dict "medium" "Memory" "sizeLimit" $p.workDirSize)) }}
+          {{- end }}
+          {{- if and (eq $name "heimdall-members") $v.userAttributes }}
+          {{- $mounts = append $mounts (dict "name" "attributes" "mountPath" "/etc/odin-attributes" "readOnly" true) }}
+          {{- $volumes = append $volumes (dict "name" "attributes" "configMap" (dict "name" (printf "%s-user-attributes" $v.name))) }}
+          {{- end }}
+          {{- if and (eq $name "odin-config") $v.documents }}
+          {{- $mounts = append $mounts (dict "name" "documents" "mountPath" "/etc/odin-documents" "readOnly" true) }}
+          {{- $volumes = append $volumes (dict "name" "documents" "configMap" (dict "name" (printf "%s-documents" $v.name))) }}
+          {{- end }}
+          {{- if and (eq $name "heimdall-members") $v.signInProvidersSecretName }}
+          {{- $mounts = append $mounts (dict "name" "providers" "mountPath" "/etc/odin-providers" "readOnly" true) }}
+          {{- $volumes = append $volumes (dict "name" "providers" "secret" (dict "secretName" $v.signInProvidersSecretName "defaultMode" 288 "items" (list (dict "key" "providers.json" "path" "providers.json")))) }}
+          {{- end }}
+          {{- if and $v.caConfigMapName (not (has $product $front)) }}
+          {{- $mounts = append $mounts (dict "name" "ca" "mountPath" "/etc/odin-ca" "readOnly" true) }}
+          {{- $volumes = append $volumes (dict "name" "ca" "configMap" (dict "name" $v.caConfigMapName)) }}
+          {{- end }}
+          {{- with $mounts }}
+          volumeMounts: {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $volumes }}
+      volumes: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}
+{{- if $v.lockedSettings }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-locked-settings
+  labels: {{- include "odin.meta" (dict "root" . "component" "odin-config") | nindent 4 }}
+data:
+  locked.json: {{ $v.lockedSettings | toJson | quote }}
+{{- end }}
+{{- if $v.userAttributes }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-user-attributes
+  labels: {{- include "odin.meta" (dict "root" . "component" "heimdall-members") | nindent 4 }}
+data:
+  attributes.json: {{ $v.userAttributes | toJson | quote }}
+{{- end }}
+{{- if $v.documents }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-documents
+  labels: {{- include "odin.meta" (dict "root" . "component" "odin-config") | nindent 4 }}
+data:
+  documents.json: {{ $v.documents | toJson | quote }}
+{{- end }}
+{{- if $v.stores.keyService.outside }}
+---
+# A key service outside the cluster asks about a service with that service's own token.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $v.name }}-key-service
+  labels: {{- include "odin.meta" (dict "root" . "component" "key-service") | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:auth-delegator"}
+subjects:
+  {{- range $product := $on }}
+  {{- if not (has $product $front) }}
+  - {kind: ServiceAccount, name: {{ $v.name }}-{{ $product }}, namespace: {{ $.Release.Namespace }}}
+  - {kind: ServiceAccount, name: {{ $v.name }}-{{ $product }}-migrate, namespace: {{ $.Release.Namespace }}}
+  {{- end }}
+  {{- end }}
+{{- end }}

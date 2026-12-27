@@ -1,0 +1,9 @@
+# The stores of the proof, as small as they can be on one node. No size here is measured.
+installations:
+  - {name: north, namespace: odin-north, secretName: north-stores}
+  - {name: south, namespace: odin-south, secretName: south-stores}
+valkey: {primaries: 3, replicasOfEach: 0, maxMemoryMiB: 128, storage: 1Gi, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 256Mi}}}
+nats: {nodes: 1, storage: 20Gi, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}}
+clickhouse: {storage: 20Gi, resources: {requests: {cpu: 250m, memory: 1Gi}, limits: {memory: 3Gi}}}
+objectStore: {nodes: 1, storage: 20Gi, resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}}
+keyService: {storage: 1Gi}

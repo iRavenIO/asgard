@@ -1,0 +1,6 @@
+# What a person writes by hand for charts/stores with the three installations of charts/odin/installations.
+installations:
+  - {name: north, secretName: north-odin}
+  - {name: south, secretName: south-odin}
+  - {name: east, secretName: east-odin}
+objectStore: {ingress: {enabled: true, className: nginx, host: objects.example.org, tlsSecretName: objects-tls}}

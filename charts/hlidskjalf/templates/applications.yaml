@@ -1,0 +1,8 @@
+{{- include "hlidskjalf.check" . }}
+{{- include "hlidskjalf.checkStores" . }}
+{{ include "hlidskjalf.application" (dict "root" . "name" "hlidskjalf-stores" "wave" 0 "chart" "stores" "version" .Values.release "namespace" (include "hlidskjalf.storesNamespace" .) "releaseName" "stores" "values" (include "hlidskjalf.storesValues" .)) }}
+{{- range $one := .Values.installations }}
+{{- $c := dict "root" $ "one" $one }}
+---
+{{ include "hlidskjalf.application" (dict "root" $ "name" (printf "odin-%s" $one.name) "wave" 1 "chart" "odin" "version" (include "hlidskjalf.release" $c) "revision" $one.revision "namespace" (include "hlidskjalf.namespace" $c) "releaseName" $one.name "values" (include "hlidskjalf.values" $c)) }}
+{{- end }}

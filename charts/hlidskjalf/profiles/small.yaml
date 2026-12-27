@@ -1,0 +1,75 @@
+# One arm64 or amd64 node with about 45 GiB of free disk, for up to three installations. Give it before your own file:
+#   helm template hlidskjalf charts/hlidskjalf -f charts/hlidskjalf/profiles/small.yaml -f my-values.yaml
+# README.md, "The small profile", says what it does not survive. No size here is measured under load.
+stores:
+  # Three nodes are the least that its cluster allows. No second copy of a key.
+  valkey:
+    primaries: 3
+    replicasOfEach: 0
+    maxMemoryMiB: 128
+    storage: 1Gi
+    resources: {requests: {cpu: 25m, memory: 192Mi}, limits: {memory: 256Mi}}
+  # Each installation reserves 1.6 GiB, and the queue may use nine tenths of the volume: 2 GiB more for each one more.
+  nats:
+    nodes: 1
+    roomOfEach: small
+    storage: 6Gi
+    resources: {requests: {cpu: 25m, memory: 128Mi}, limits: {memory: 512Mi}}
+  clickhouse:
+    storage: 10Gi
+    resources: {requests: {cpu: 100m, memory: 1Gi}, limits: {memory: 3Gi}}
+  # Or a store of your own: see "An object store of your own" in README.md. Then `storage` here has no meaning.
+  objectStore:
+    nodes: 1
+    storage: 12Gi
+    resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 1Gi}}
+  keyService:
+    storage: 1Gi
+    resources: {requests: {cpu: 25m, memory: 128Mi}, limits: {memory: 256Mi}}
+keep: {logDays: 1}
+common:
+  # One node on a volume, and one copy a day to the object store. It holds up to 60 MB of data with this memory.
+  rqlite:
+    nodes: 1
+    storage: {size: 1Gi}
+    backupEvery: 24h
+    backupAt: "03:00"
+    volumeSize: 256Mi
+    resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 768Mi}}
+    keeper: {resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  upgrade: {workSize: 256Mi, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}}
+  entry: {copies: 1, resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {memory: 128Mi}}}
+  products:
+    heimdall:
+      services:
+        auth: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        members: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        keys: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+    odin:
+      services:
+        config: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        events: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        mail: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+    huginn:
+      services:
+        gateway: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        catalog: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        meter: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        jobs: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+    saga:
+      services:
+        ingest: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        query: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        evals: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+    muninn:
+      workDirSize: 128Mi
+      services:
+        store: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        data: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+        index: {copies: 1, resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}
+    yggdrasil:
+      services:
+        web: {copies: 1, resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}}
+    draupnir:
+      services:
+        web: {copies: 1, resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}}

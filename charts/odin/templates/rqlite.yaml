@@ -1,0 +1,213 @@
+{{- $v := .Values }}
+{{- $name := printf "%s-rqlite" $v.name }}
+{{- $c := dict "root" . "component" "rqlite" "user" 1000 }}
+{{- $joins := list }}
+{{- range $n := until (int $v.rqlite.nodes) }}{{ $joins = append $joins (printf "%s-%d.%s-peers:4002" $name $n $name) }}{{ end }}
+# Under Argo CD a changed database comes after the backup and `odin upgrade expand`.
+{{- $wave := ternary "-2" "-8" (eq (include "odin.upgrading" .) "yes") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: {{ $wave | quote }}}
+data:
+  config.sh: {{ .Files.Get "files/rqlite-config.sh" | toJson }}
+  keeper.sh: {{ printf "%s%s" (.Files.Get "files/lib.sh") (.Files.Get "files/keeper.sh") | toJson }}
+  ready.sh: {{ .Files.Get "files/ready.sh" | toJson }}
+---
+# The programs come here: only to a node whose database is open.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: "-8"}
+spec:
+  selector: {{- include "odin.labels" $c | nindent 4 }}
+  ports: [{name: http, port: 4001}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-peers
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: "-8"}
+spec:
+  clusterIP: None
+  # The nodes must find each other before they are ready.
+  publishNotReadyAddresses: true
+  selector: {{- include "odin.labels" $c | nindent 4 }}
+  ports: [{name: http, port: 4001}, {name: raft, port: 4002}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "odin.meta" $c | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: {{ $wave | quote }}}
+spec:
+  serviceName: {{ $name }}-peers
+  replicas: {{ $v.rqlite.nodes }}
+  # Together: a cluster is formed by all.
+  podManagementPolicy: Parallel
+  minReadySeconds: 10
+  selector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels: {{- include "odin.labels" $c | nindent 8 }}
+      annotations: {odin/config: {{ list $v.stores.objectStore (.Files.Get "files/lib.sh") (.Files.Get "files/rqlite-config.sh") (.Files.Get "files/keeper.sh") (.Files.Get "files/ready.sh") | toJson | sha256sum }}}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "odin.pod" $c | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      affinity:
+        podAntiAffinity:
+          {{- if $v.rqlite.apart }}
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+          {{- else }}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector: {matchLabels: {{ include "odin.labels" $c | fromYaml | toJson }}}
+          {{- end }}
+      initContainers:
+        - name: config
+          image: {{ $v.images.curl }}
+          command: [sh, /scripts/config.sh]
+          env:
+            {{- include "odin.secret" (dict "root" . "name" "RQLITE_PASSWORD" "key" "rqlite-password") | nindent 12 }}
+            - {name: OUT, value: /config}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+          {{- include "odin.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: config, mountPath: /config}
+            - {name: config, mountPath: /tmp}
+      containers:
+        - name: rqlite
+          image: {{ $v.images.rqlite }}
+          command:
+            - sh
+            - -c
+            - |
+              # On a volume a backup that was cut off is still there.
+              rm -rf /rqlite/file/tmp && mkdir -p /rqlite/file/tmp
+              exec rqlited -node-id="$HOSTNAME" \
+                -http-addr=0.0.0.0:4001 -http-adv-addr="$HOSTNAME.{{ $name }}-peers:4001" \
+                -raft-addr=0.0.0.0:4002 -raft-adv-addr="$HOSTNAME.{{ $name }}-peers:4002" \
+                {{- if gt (int $v.rqlite.nodes) 1 }}
+                -bootstrap-expect={{ $v.rqlite.nodes }} -join={{ join "," $joins }} -join-as=odin \
+                {{- end }}
+                -auth=/config/auth.json /rqlite/file/data
+          env:
+            # The files rqlite makes for a backup hold the data, so they stay where the data is.
+            - {name: TMPDIR, value: /rqlite/file/tmp}
+          ports: [{name: http, containerPort: 4001}, {name: raft, containerPort: 4002}]
+          startupProbe: {httpGet: {path: '/readyz?sync&timeout=5s', port: http}, periodSeconds: 3, timeoutSeconds: 10, failureThreshold: 200}
+          readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, timeoutSeconds: 5}
+          # Without a leader a node still reads, so only a node that does not answer is started again.
+          livenessProbe: {httpGet: {path: '/readyz?noleader', port: http}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {{- toYaml $v.rqlite.resources | nindent 12 }}
+          {{- include "odin.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /rqlite/file}
+            - {name: config, mountPath: /config, readOnly: true}
+        - name: keeper
+          image: {{ $v.images.curl }}
+          command: [sh, /scripts/keeper.sh]
+          env:
+            {{- include "odin.secret" (dict "root" . "name" "RQLITE_PASSWORD" "key" "rqlite-password") | nindent 12 }}
+            {{- include "odin.s3env" . | nindent 12 }}
+            - {name: WORK, value: /tmp/keeper}
+            - {name: EVERY, value: {{ include "odin.seconds" $v.rqlite.backupEvery | quote }}}
+            {{- with $v.rqlite.backupAt }}
+            {{- $at := splitList ":" . }}
+            # Seconds after midnight, UTC.
+            - {name: AT, value: {{ add (mul (first $at | trimPrefix "0" | atoi) 3600) (mul (last $at | trimPrefix "0" | atoi) 60) | quote }}}
+            {{- end }}
+            - {name: KEEP_DAYS, value: {{ $v.rqlite.keepDays | quote }}}
+            - {name: PASS_OVER, value: {{ $v.rqlite.passOver | int64 | quote }}}
+            - {name: EXPECT_DATA, value: {{ $v.rqlite.expectData | quote }}}
+          # The pod is ready only when the database is open. An empty one that should not be empty never is.
+          readinessProbe: {exec: {command: [sh, /scripts/ready.sh]}, periodSeconds: 5, timeoutSeconds: 5}
+          resources: {{- toYaml $v.rqlite.keeper.resources | nindent 12 }}
+          {{- include "odin.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: work, mountPath: /tmp}
+      volumes:
+        - {name: scripts, configMap: {name: {{ $name }}}}
+        - {name: config, emptyDir: {medium: Memory, sizeLimit: 4Mi}}
+        # A copy of the data on its way to or from the object store.
+        - {name: work, emptyDir: {medium: Memory, sizeLimit: {{ $v.rqlite.volumeSize }}}}
+        {{- if not $v.rqlite.storage.size }}
+        - {name: data, emptyDir: {medium: Memory, sizeLimit: {{ $v.rqlite.volumeSize }}}}
+        {{- end }}
+  {{- with $v.rqlite.storage }}
+  {{- if .size }}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .className }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources: {requests: {storage: {{ .size }}}}
+  {{- end }}
+  {{- end }}
+{{- if $v.monitoring.enabled }}
+{{- $w := dict "root" . "component" "backup-watch" "user" 65532 }}
+{{- $every := include "odin.seconds" $v.rqlite.backupEvery | int }}
+{{- $most := int $v.monitoring.backupTooOldAfter }}
+{{- if gt $every 300 }}{{ $most = max $most (add $every 3600) }}{{ end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $v.name }}-backup-watch
+  labels: {{- include "odin.meta" $w | nindent 4 }}
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      # A failure is forgotten when it is over, so that the alert ends.
+      ttlSecondsAfterFinished: 600
+      template:
+        metadata:
+          labels:
+            {{- include "odin.labels" $w | nindent 12 }}
+            odin/small-data: "yes"
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          {{- include "odin.pod" $w | nindent 10 }}
+          containers:
+            - name: watch
+              image: {{ $v.images.curl }}
+              command: [sh, -c, {{ printf "%s%s" (.Files.Get "files/lib.sh") (.Files.Get "files/backup-watch.sh") | toJson }}]
+              env:
+                {{- include "odin.s3env" . | nindent 16 }}
+                - {name: MOST, value: {{ $most | quote }}}
+              resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+              {{- include "odin.container" $w | nindent 14 }}
+              volumeMounts: [{name: tmp, mountPath: /tmp}]
+          volumes: [{name: tmp, emptyDir: {medium: Memory, sizeLimit: 1Mi}}]
+{{- end }}

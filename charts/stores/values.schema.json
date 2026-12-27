@@ -1,0 +1,622 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "The values of charts/stores",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "installations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "grafana": {
+            "type": "boolean",
+            "description": "true: this installation's user for Grafana may sign in from anywhere once it has a password"
+          },
+          "name": {
+            "type": "string",
+            "description": "1 to 16 lower-case letters and digits, beginning with a letter; not a name that a store or a product has for itself, such as root or odin",
+            "pattern": "^[a-z][a-z0-9]{0,15}$",
+            "not": {
+              "enum": [
+                "dev",
+                "default",
+                "root",
+                "admin",
+                "sys",
+                "system",
+                "rustfsadmin",
+                "minioadmin",
+                "all",
+                "any",
+                "none",
+                "odin",
+                "heimdall",
+                "huginn",
+                "saga",
+                "muninn"
+              ]
+            }
+          },
+          "secretName": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+            "maxLength": 253
+          },
+          "namespace": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+            "maxLength": 253
+          }
+        },
+        "required": [
+          "name",
+          "secretName"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "not": {
+                    "type": "string",
+                    "description": "1 to 16 lower-case letters and digits, beginning with a letter; not a name that a store or a product has for itself, such as root or odin",
+                    "pattern": "^[a-z][a-z0-9]{0,15}$",
+                    "not": {
+                      "enum": [
+                        "dev",
+                        "default",
+                        "root",
+                        "admin",
+                        "sys",
+                        "system",
+                        "rustfsadmin",
+                        "minioadmin",
+                        "all",
+                        "any",
+                        "none",
+                        "odin",
+                        "heimdall",
+                        "huginn",
+                        "saga",
+                        "muninn"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "HELP: an installation's name is 1 to 16 lower-case letters and digits beginning with a letter, and not one that a store or a product has for itself, such as root or odin"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "secretName"
+              ],
+              "properties": {
+                "secretName": {
+                  "not": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+                    "maxLength": 253
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "HELP: secretName names the Secret with this installation's passwords"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "adminSecretName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+      "maxLength": 253
+    },
+    "pullSecretName": {
+      "anyOf": [
+        {
+          "const": ""
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+          "maxLength": 253
+        }
+      ]
+    },
+    "storageClass": {
+      "type": "string"
+    },
+    "scheduling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "apart": {
+          "type": "boolean"
+        }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "curl": {
+          "type": "string",
+          "pattern": "^[^ ]+[:@][^ /]+$"
+        }
+      }
+    },
+    "valkey": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[^ ]+[:@][^ /]+$"
+        },
+        "storage": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "memory"
+              ]
+            },
+            "claims": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ]
+        },
+        "primaries": {
+          "type": "integer",
+          "minimum": 3
+        },
+        "replicasOfEach": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "maxMemoryMiB": {
+          "type": "integer",
+          "minimum": 64
+        },
+        "outside": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "nodes": {
+              "type": "string",
+              "pattern": "^([A-Za-z0-9.-]+:[0-9]+( [A-Za-z0-9.-]+:[0-9]+)*)?$"
+            },
+            "prepare": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "nats": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[^ ]+[:@][^ /]+$"
+        },
+        "storage": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Gi|Ti)$"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "memory"
+              ]
+            },
+            "claims": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ]
+        },
+        "nodes": {
+          "enum": [
+            1,
+            3
+          ]
+        },
+        "outside": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "type": "string",
+              "pattern": "^((nats|tls)://[^/@ ]+)?$"
+            }
+          }
+        },
+        "roomOfEach": {
+          "enum": [
+            "full",
+            "small"
+          ]
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "clickhouse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[^ ]+[:@][^ /]+$"
+        },
+        "storage": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "memory"
+              ]
+            },
+            "claims": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ]
+        },
+        "outside": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "pattern": "^https?://[^/@?# ]+/?$"
+                }
+              ]
+            },
+            "adminUser": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prepare": {
+              "type": "boolean"
+            }
+          }
+        },
+        "logDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "objectStore": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[^ ]+[:@][^ /]+$"
+        },
+        "storage": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "memory"
+              ]
+            },
+            "claims": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ]
+        },
+        "nodes": {
+          "anyOf": [
+            {
+              "const": 1
+            },
+            {
+              "type": "integer",
+              "minimum": 4
+            }
+          ]
+        },
+        "region": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "from": {
+              "type": "array",
+              "description": "who may reach port 9000 when the store has an address outside: peers of a NetworkPolicy; empty: everybody"
+            },
+            "tlsSecretName": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "host": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tlsSecretName": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "outside": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "pattern": "^https?://[^/@?# ]+/?$"
+                }
+              ]
+            },
+            "prepare": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "keyService": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[^ ]+[:@][^ /]+$"
+        },
+        "storage": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$"
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "memory"
+              ]
+            },
+            "claims": {
+              "type": "array"
+            }
+          },
+          "required": [
+            "requests",
+            "limits"
+          ]
+        },
+        "unsealKeyID": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kubernetesHost": {
+          "type": "string",
+          "pattern": "^https://"
+        },
+        "backup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "schedule": {
+              "type": "string",
+              "minLength": 9
+            },
+            "bucket": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"
+            }
+          }
+        },
+        "outside": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "pattern": "^https?://[^/@?# ]+/?$"
+                }
+              ]
+            },
+            "prepare": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "monitoring": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "alerts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

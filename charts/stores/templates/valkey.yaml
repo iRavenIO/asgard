@@ -1,0 +1,131 @@
+{{- include "stores.check" . -}}
+{{- if .Values.valkey.enabled }}
+{{- $v := .Values.valkey }}
+{{- $name := printf "%s-valkey" .Release.Name }}
+{{- $c := dict "root" . "name" "valkey" "user" 999 }}
+{{- $count := int (mul $v.primaries (add1 $v.replicasOfEach)) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+data:
+  start.sh: |
+    set -eu
+    umask 077
+    password=$(cat /admin/cache-password)
+    hash=$(printf '%s' "$password" | sha256sum | cut -d ' ' -f 1)
+    # The administrator comes from the Secret at every start; the users of the installations stay as the job made them.
+    touch /data/users.acl
+    { echo "user default on #$hash ~* &* +@all"; grep -v '^user default ' /data/users.acl || true; } > /data/users.new
+    mv /data/users.new /data/users.acl
+    # The address of the node's own Service, which outlives the pod. The nodes and the clients use it.
+    address=$(getent hosts "$HOSTNAME.$NAMESPACE.svc" | awk '{ print $1; exit }')
+    if [ -z "$address" ]; then echo "the Service of $HOSTNAME has no address yet"; exit 1; fi
+    {
+      cat /etc/valkey/valkey.conf
+      echo "cluster-announce-ip $address"
+      echo "primaryauth $password"
+    } > /run/valkey/valkey.conf
+    exec valkey-server /run/valkey/valkey.conf
+  valkey.conf: |
+    port 6379
+    dir /data
+    aclfile /data/users.acl
+    cluster-enabled yes
+    cluster-config-file nodes.conf
+    maxmemory {{ $v.maxMemoryMiB }}mb
+    maxmemory-policy noeviction
+    # A node that came back empty would hand its emptiness to its replica.
+    appendonly yes
+    appendfsync everysec
+    save ""
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: cache, port: 6379}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-nodes
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: cache, port: 6379}, {name: bus, port: 16379}]
+{{- range $n := until $count }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-{{ $n }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "stores.labels" $c | nindent 4 }}
+    statefulset.kubernetes.io/pod-name: {{ $name }}-{{ $n }}
+  ports: [{name: cache, port: 6379}, {name: bus, port: 16379}]
+{{- end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-nodes
+  replicas: {{ $count }}
+  podManagementPolicy: Parallel
+  minReadySeconds: 15
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels: {{- include "stores.labels" $c | nindent 8 }}
+      annotations: {odin/config: {{ $v | toJson | sha256sum }}}
+    spec:
+      {{- include "stores.pod" $c | nindent 6 }}
+      containers:
+        - name: valkey
+          image: {{ $v.image }}
+          command: [sh, /etc/valkey/start.sh]
+          env:
+            - name: NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          ports: [{name: cache, containerPort: 6379}, {name: bus, containerPort: 16379}]
+          startupProbe: {tcpSocket: {port: cache}, periodSeconds: 2, failureThreshold: 150}
+          readinessProbe:
+            exec: {command: [sh, -c, 'REDISCLI_AUTH=$(cat /admin/cache-password) valkey-cli --no-auth-warning PING | grep -q PONG']}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe: {tcpSocket: {port: cache}, periodSeconds: 10, failureThreshold: 6}
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: config, mountPath: /etc/valkey, readOnly: true}
+            - {name: run, mountPath: /run/valkey}
+            - {name: admin, mountPath: /admin, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: {{ $name }}}}
+        - {name: run, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - name: admin
+          secret: {secretName: {{ .Values.adminSecretName }}, defaultMode: 0440, items: [{key: cache-password, path: cache-password}]}
+  {{- include "stores.claim" (dict "root" . "size" $v.storage) | nindent 2 }}
+{{- end }}

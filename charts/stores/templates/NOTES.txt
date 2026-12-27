@@ -1,0 +1,17 @@
+The stores for: {{ include "stores.names" . | default "no installation yet" }}
+
+The values of charts/odin for an installation of this list:
+
+stores:
+  cache: {address: "{{ include "stores.valkeyNodes" . | replace " " "," }}"}
+  queue: {address: "{{ if .Values.nats.enabled }}nats://{{ .Release.Name }}-nats.{{ .Release.Namespace }}.svc:4222{{ else }}{{ .Values.nats.outside.address }}{{ end }}"}
+  keyService: {address: "{{ include "stores.keyServiceAddress" . }}"{{ if not .Values.keyService.enabled }}, outside: true{{ end }}}
+  objectStore: {endpoint: "{{ if .Values.objectStore.ingress.enabled }}https://{{ .Values.objectStore.ingress.host }}{{ else }}{{ include "stores.objectStoreAddress" . }}{{ end }}", region: "{{ .Values.objectStore.region }}"}
+  traceStore: {endpoint: "{{ if .Values.clickhouse.enabled }}{{ .Release.Name }}-clickhouse.{{ .Release.Namespace }}.svc:9000{{ else }}the native address, host:port{{ end }}"}
+
+Look at what the job did:
+  kubectl -n {{ .Release.Namespace }} logs job/{{ .Release.Name }}-prepare --all-containers
+{{- if .Values.keyService.enabled }}
+
+Keep the unseal key of the Secret {{ .Values.adminSecretName }} in a second place. Without it nothing that was sealed opens again.
+{{- end }}

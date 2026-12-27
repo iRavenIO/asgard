@@ -1,0 +1,110 @@
+{{- if .Values.objectStore.enabled }}
+{{- $v := .Values.objectStore }}
+{{- $name := printf "%s-object-store" .Release.Name }}
+{{- $c := dict "root" . "name" "object-store" "user" 10001 }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: s3, port: 9000}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-nodes
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: s3, port: 9000}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-nodes
+  replicas: {{ $v.nodes }}
+  podManagementPolicy: Parallel
+  minReadySeconds: 30
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels: {{- include "stores.labels" $c | nindent 8 }}
+    spec:
+      {{- include "stores.pod" $c | nindent 6 }}
+      containers:
+        - name: rustfs
+          image: {{ $v.image }}
+          args: [rustfs]
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: RUSTFS_ADDRESS, value: ":9000"}
+            - {name: RUSTFS_CONSOLE_ENABLE, value: "false"}
+            - {name: RUSTFS_REGION, value: {{ $v.region | quote }}}
+            {{- if gt (int $v.nodes) 1 }}
+            - {name: RUSTFS_VOLUMES, value: "http://{{ $name }}-{0...{{ sub $v.nodes 1 }}}.{{ $name }}-nodes.{{ .Release.Namespace }}.svc:9000/data"}
+            - {name: RUSTFS_LOCAL_ENDPOINT_HOST, value: "$(POD_NAME).{{ $name }}-nodes.{{ .Release.Namespace }}.svc"}
+            {{- else }}
+            - {name: RUSTFS_VOLUMES, value: /data}
+            {{- end }}
+            - {name: RUSTFS_OBS_USE_STDOUT, value: "true"}
+            - {name: RUSTFS_OBS_LOG_DIRECTORY, value: /logs}
+            - {name: RUSTFS_OBS_LOGGER_LEVEL, value: warn}
+            - {name: RUSTFS_ACCESS_KEY_FILE, value: /admin/object-store-access-key}
+            - {name: RUSTFS_SECRET_KEY_FILE, value: /admin/object-store-secret-key}
+          ports: [{name: s3, containerPort: 9000}]
+          startupProbe: {httpGet: {path: /health, port: s3}, periodSeconds: 5, failureThreshold: 120}
+          readinessProbe: {httpGet: {path: /health/ready, port: s3}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /health, port: s3}, periodSeconds: 15, timeoutSeconds: 5, failureThreshold: 5}
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: logs, mountPath: /logs}
+            - {name: tmp, mountPath: /tmp}
+            - {name: admin, mountPath: /admin, readOnly: true}
+      volumes:
+        - {name: logs, emptyDir: {sizeLimit: 1Gi}}
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        - name: admin
+          secret:
+            secretName: {{ .Values.adminSecretName }}
+            defaultMode: 0440
+            items: [{key: object-store-access-key, path: object-store-access-key}, {key: object-store-secret-key, path: object-store-secret-key}]
+  {{- include "stores.claim" (dict "root" . "size" $v.storage) | nindent 2 }}
+{{- if $v.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+  {{- with $v.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $v.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls: [{hosts: [{{ $v.ingress.host }}], secretName: {{ $v.ingress.tlsSecretName }}}]
+  rules:
+    - host: {{ $v.ingress.host }}
+      http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: {{ $name }}, port: {name: s3}}}}]}
+{{- end }}
+{{- end }}

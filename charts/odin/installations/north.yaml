@@ -1,0 +1,27 @@
+# The installation north. Every address, the tenant and the owner are made up: put the real ones in before use.
+# No secret is here: the file of `odin setup` names files, which come from the Secrets north-odin and north-setup.
+name: north
+baseURL: https://north.example.org
+tenantID: tnt_01j0000000000000000000000a
+release: 0.5.2
+secretName: north-odin
+images: {registry: registry.example.org/iraven}
+stores:
+  cache: {address: "stores-valkey.stores.svc:6379"}
+  queue: {address: "nats://stores-nats.stores.svc:4222"}
+  keyService: {address: "http://stores-key-service.stores.svc:8200"}
+  objectStore: {endpoint: "https://objects.example.org"}
+  traceStore: {endpoint: "stores-clickhouse.stores.svc:9000"}
+entry:
+  from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress}}}]
+  ingress: {className: nginx, tlsSecretName: north-tls}
+setup:
+  enabled: true
+  owner: {email: owner@north.example.org, displayName: Owner}
+  secretName: north-setup
+  keyServiceWarningRead: true
+  settings:
+    odin.brand.name: North
+    saga.capture: facts
+# After the installation: an empty store is then never taken for a new installation.
+# rqlite: {expectData: true}

@@ -1,0 +1,234 @@
+{{- if .Values.keyService.enabled }}
+{{- $v := .Values.keyService }}
+{{- $name := printf "%s-key-service" .Release.Name }}
+{{- $c := dict "root" . "name" "key-service" "user" 100 }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+automountServiceAccountToken: false
+---
+# The key service asks the cluster whether the token of a service account is right.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Namespace }}-{{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:auth-delegator"}
+subjects: [{kind: ServiceAccount, name: {{ $name }}, namespace: {{ .Release.Namespace }}}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+data:
+  server.hcl: |
+    ui = false
+    listener "tcp" {
+      address     = "0.0.0.0:8200"
+      tls_disable = true
+    }
+    storage "raft" {
+      path    = "/openbao/data"
+      node_id = "{{ $name }}-0"
+    }
+    api_addr     = "http://{{ $name }}.{{ .Release.Namespace }}.svc:8200"
+    cluster_addr = "http://{{ $name }}.{{ .Release.Namespace }}.svc:8201"
+
+    # Opened at every start with the key of the Secret.
+    seal "static" {
+      current_key_id = "{{ $v.unsealKeyID }}"
+      current_key    = "file:///admin/key-service-unseal-key"
+    }
+
+    # Done once, at the first start. The root token is never shown and is revoked afterwards: the only administrators are the
+    # job of this chart and its daily copy, each by its own service account.
+    initialize "stores" {
+      request "method" {
+        operation = "update"
+        path      = "sys/auth/odin-stores"
+        data      = { type = "kubernetes" }
+      }
+      request "cluster" {
+        operation = "update"
+        path      = "auth/odin-stores/config"
+        data      = { kubernetes_host = "{{ $v.kubernetesHost }}" }
+      }
+      request "prepare-policy" {
+        operation = "update"
+        path      = "sys/policies/acl/odin-stores-prepare"
+        data = {
+          policy = <<EOT
+    path "sys/mounts" { capabilities = ["read"] }
+    path "sys/mounts/+" { capabilities = ["create", "update"] }
+    path "sys/auth" { capabilities = ["read"] }
+    path "sys/auth/+" { capabilities = ["create", "update", "delete", "sudo"] }
+    path "sys/auth/odin-stores" { capabilities = ["deny"] }
+    path "sys/policies/acl/+" { capabilities = ["create", "update"] }
+    path "sys/policies/acl/odin-stores-prepare" { capabilities = ["deny"] }
+    path "sys/policies/acl/odin-stores-backup" { capabilities = ["deny"] }
+    path "auth/+/config" { capabilities = ["create", "update"] }
+    path "auth/+/role/+" { capabilities = ["create", "read", "update"] }
+    path "auth/odin-stores/*" { capabilities = ["deny"] }
+    path "+/keys/+" { capabilities = ["create", "read", "update"] }
+    EOT
+        }
+      }
+      request "prepare-role" {
+        operation = "update"
+        path      = "auth/odin-stores/role/prepare"
+        data = {
+          bound_service_account_names      = ["{{ .Release.Name }}-prepare"]
+          bound_service_account_namespaces = ["{{ .Release.Namespace }}"]
+          token_policies                   = ["odin-stores-prepare"]
+          token_ttl                        = "10m"
+        }
+      }
+      request "backup-policy" {
+        operation = "update"
+        path      = "sys/policies/acl/odin-stores-backup"
+        data      = { policy = "path \"sys/storage/raft/snapshot\" { capabilities = [\"read\"] }" }
+      }
+      request "backup-role" {
+        operation = "update"
+        path      = "auth/odin-stores/role/backup"
+        data = {
+          bound_service_account_names      = ["{{ $name }}-backup"]
+          bound_service_account_namespaces = ["{{ .Release.Namespace }}"]
+          token_policies                   = ["odin-stores-backup"]
+          token_ttl                        = "10m"
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: api, port: 8200}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-nodes
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {{- include "stores.labels" $c | nindent 4 }}
+  ports: [{name: api, port: 8200}, {name: cluster, port: 8201}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-nodes
+  replicas: 1
+  selector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels: {{- include "stores.labels" $c | nindent 8 }}
+      annotations: {odin/config: {{ $v | toJson | sha256sum }}}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- include "stores.pod" $c | nindent 6 }}
+      containers:
+        - name: openbao
+          image: {{ $v.image }}
+          command: [bao, server, -config=/etc/openbao/server.hcl]
+          ports: [{name: api, containerPort: 8200}, {name: cluster, containerPort: 8201}]
+          startupProbe: {httpGet: {path: /v1/sys/health, port: api}, periodSeconds: 3, failureThreshold: 100}
+          readinessProbe: {httpGet: {path: /v1/sys/health, port: api}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {tcpSocket: {port: api}, periodSeconds: 15, failureThreshold: 5}
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          {{- include "stores.container" $c | nindent 10 }}
+          volumeMounts:
+            - {name: data, mountPath: /openbao/data}
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/openbao, readOnly: true}
+            - {name: admin, mountPath: /admin, readOnly: true}
+            - {name: account, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: {{ $name }}}}
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        - name: admin
+          secret: {secretName: {{ .Values.adminSecretName }}, defaultMode: 0440, items: [{key: key-service-unseal-key, path: key-service-unseal-key}]}
+        - name: account
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+              - downwardAPI: {items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]}
+  {{- include "stores.claim" (dict "root" . "size" $v.storage) | nindent 2 }}
+{{- if $v.backup.enabled }}
+{{- $b := dict "root" . "name" "key-service-backup" "user" 65532 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-backup
+  labels: {{- include "stores.meta" $b | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-backup
+  labels: {{- include "stores.meta" $b | nindent 4 }}
+data:
+  backup.sh: {{ .Files.Get "files/keyservice-backup.sh" | toJson }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}-backup
+  labels: {{- include "stores.meta" $b | nindent 4 }}
+spec:
+  schedule: {{ $v.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 5
+      template:
+        metadata:
+          labels: {{- include "stores.labels" $b | nindent 12 }}
+        spec:
+          serviceAccountName: {{ $name }}-backup
+          restartPolicy: OnFailure
+          {{- include "stores.pod" $b | nindent 10 }}
+          containers:
+            - name: backup
+              image: {{ .Values.images.curl }}
+              command: [sh, /scripts/backup.sh]
+              env:
+                - {name: ENDPOINT, value: {{ include "stores.keyServiceAddress" . | quote }}}
+                - {name: S3_ENDPOINT, value: {{ include "stores.objectStoreAddress" . | quote }}}
+                - {name: REGION, value: {{ .Values.objectStore.region | quote }}}
+                - {name: BUCKET, value: {{ $v.backup.bucket | quote }}}
+              resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+              {{- include "stores.container" $b | nindent 14 }}
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+                - {name: admin, mountPath: /admin, readOnly: true}
+                - {name: account, mountPath: /var/run/secrets/key-service, readOnly: true}
+          volumes:
+            - {name: scripts, configMap: {name: {{ $name }}-backup}}
+            - {name: tmp, emptyDir: {sizeLimit: 5Gi}}
+            - name: admin
+              secret:
+                secretName: {{ .Values.adminSecretName }}
+                defaultMode: 0440
+                items: [{key: object-store-access-key, path: object-store-access-key}, {key: object-store-secret-key, path: object-store-secret-key}]
+            - name: account
+              projected: {defaultMode: 0440, sources: [{serviceAccountToken: {path: token, expirationSeconds: 3600}}]}
+{{- end }}
+{{- end }}

@@ -1,0 +1,72 @@
+# The whole of Odin on one cluster. This chart makes one Application of Argo CD for charts/stores and one for each installation of
+# charts/odin. A value never holds a secret: README.md lists the Secrets.
+
+# The release of Odin, X.Y.Z, for every installation that names none of its own.
+release: ""
+
+# Where Argo CD finds charts/stores and charts/odin.
+charts:
+  # The registry with the packaged charts, without oci://, such as registry.example.org/charts. The version of a chart is then
+  # the release. Or a git repository: then give `path` too.
+  repoURL: ""
+  # Only for git: the folder that holds `stores` and `odin`, and the tag or commit. With a branch every commit reaches all.
+  path: ""
+  revision: ""
+
+images:
+  # registry.example.org/iraven gives registry.example.org/iraven/odin-<part>:<release>
+  registry: ""
+  # The Secret for pulling them, in the namespace of each installation.
+  pullSecretName: ""
+  # The digests of the images, by release and product: {"0.5.0": {heimdall: "sha256:..."}}. An installation gets those of its own
+  # release. A packaged charts/odin brings its own.
+  digests: {}
+
+# The values of charts/stores, without its list `installations`, which this chart writes. See charts/stores/values.yaml.
+stores:
+  # Where the stores are installed.
+  namespace: stores
+  # valkey, nats, clickhouse, objectStore, keyService: `enabled`, sizes, and `outside` for a store of your own.
+
+# Values of charts/odin that every installation gets, such as entry.from, entry.ingress.className or setup.mail.
+common: {}
+
+# How many days things stay, for every installation; `keep` in an entry counts for that one alone. What is not named stays as the
+# products and the charts have it, the number in brackets. A product's number given here is locked: a change of this file reaches
+# the installation at its next sync, and nobody changes it in the console.
+keep: {}
+#  traceDays: 90          # the words of a trace (90), at least 1
+#  traceFactsDays: 400    # its numbers (400). Never less than traceDays
+#  eventDays: 400         # what happened, and who did it (400), at least 30
+#  fileDays: 30           # files that programs upload for Huginn (30), 1 to 365
+#  jobDays: 7             # results of Huginn's jobs (7), 1 to 30
+#  versionDays: 90        # old versions in Muninn (90)
+#  backupDays: 14         # copies of the databases in the object store (14)
+#  logDays: 7             # logs of ClickHouse about itself (7). Shared, so not in an entry
+
+# One entry for each installation. The name is written once: the namespace, the Secrets, the bucket, the users and the part of
+# the installation in each store follow from it.
+installations: []
+#  - name: north                       # 1 to 16 lower-case letters and digits. Never changes.
+#    host: north.example.org           # the address for people and programs, without https://
+#    tenantID: tnt_01j0000000000000000000000a   # tnt_ and a ULID in lower case, made once. Never changes.
+#    namespace: north                  # default: the name. Never changes.
+#    release: 0.5.0                    # default: the common release
+#    revision: ""                      # only for charts from git: where charts/odin of its own release is
+#    # false: the first installation. true: it has ended. See README.md, "From the first installation to installed".
+#    installed: false
+#    products: {huginn: true, saga: true, muninn: true, yggdrasil: true, draupnir: true}   # the defaults
+#    frontEnd: ""                      # needed without draupnir: http://service.namespace.svc:3000
+#    objectStore: {bucket: "", accessKey: ""}   # only with an object store of your own: the bucket and the id of the key
+#    keep: {}                          # as `keep` above, without logDays
+#    grafana: false                    # true: the user of this installation for Grafana may sign in to the trace store
+#    # Given: `odin setup` makes the owner and the settings. Without it a person installs in the browser.
+#    owner: {email: owner@example.org, displayName: Owner, keyServiceWarningRead: true}
+#    values: {}                        # any other value of charts/odin, for this installation alone
+
+argocd:
+  project: default
+  # The cluster on which everything is installed, as Argo CD names it.
+  server: https://kubernetes.default.svc
+  # True: Argo CD brings each change to the cluster by itself. False: a person presses "Sync".
+  automated: true

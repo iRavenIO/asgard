@@ -1,0 +1,58 @@
+# Runs for each pull request and each push, and before a release.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  charts:
+    name: Render and check the charts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install the tools
+        run: |
+          go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+          sudo apt-get update -q && sudo apt-get install -qy nginx-light python3-yaml
+          sudo systemctl stop nginx
+          helm version && yq --version && nginx -v && crane version
+      # The names, the routes and the paths come from the code of the products.
+      - name: Fetch the products
+        run: for r in odin heimdall huginn saga muninn; do git clone -q --depth 1 "https://github.com/iRavenIO/$r" "../$r"; done
+      - run: make test
+
+  data:
+    name: Test the small data and the stores
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install rqlite
+        run: |
+          curl -fsSL -o /tmp/rqlite.tar.gz https://github.com/rqlite/rqlite/releases/download/v10.9.1/rqlite-v10.9.1-linux-amd64.tar.gz
+          echo "$RQLITE_SHA256  /tmp/rqlite.tar.gz" | sha256sum -c
+          mkdir /tmp/rqlite && tar -xzf /tmp/rqlite.tar.gz -C /tmp/rqlite --strip-components 1
+          sudo install /tmp/rqlite/rqlited /usr/local/bin/
+        env:
+          RQLITE_SHA256: 42dc158302ff99b09b3e9c411873ee0b52f73793372f9cbc8c646c901fa8d1ad
+      - run: make stores
+      - run: make data

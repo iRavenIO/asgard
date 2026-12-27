@@ -1,0 +1,61 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $spaces := list }}
+{{- range .Values.installations }}{{ $spaces = append $spaces (default .name .namespace) }}{{ end }}
+{{- $stores := list
+      (dict "name" "valkey" "on" .Values.valkey.enabled "ports" (list 6379) "among" (list 6379 16379) "jobs" (list "prepare") "metrics" 0)
+      (dict "name" "nats" "on" .Values.nats.enabled "ports" (list 4222) "among" (list 4222 6222) "jobs" list "metrics" 8222)
+      (dict "name" "clickhouse" "on" .Values.clickhouse.enabled "ports" (list 8123 9000) "among" list "jobs" (list "prepare") "metrics" 0)
+      (dict "name" "object-store" "on" .Values.objectStore.enabled "ports" (list 9000) "among" (list 9000) "jobs" (list "prepare" "key-service-backup") "metrics" 0)
+      (dict "name" "key-service" "on" .Values.keyService.enabled "ports" (list 8200) "among" (list 8201) "jobs" (list "prepare" "key-service-backup") "metrics" 0) }}
+{{- range $s := $stores }}
+{{- if $s.on }}
+{{- $c := dict "root" $ "name" $s.name }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}-{{ $s.name }}
+  labels: {{- include "stores.meta" $c | nindent 4 }}
+spec:
+  podSelector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}
+  policyTypes: [Ingress]
+  ingress:
+    {{- if $spaces }}
+    # The installations.
+    - from: [{namespaceSelector: {matchExpressions: [{key: kubernetes.io/metadata.name, operator: In, values: {{ uniq $spaces | toJson }}}]}}]
+      ports:
+        {{- range $s.ports }}
+        - {port: {{ . }}}
+        {{- end }}
+    {{- end }}
+    {{- if and (eq $s.name "object-store") $.Values.objectStore.ingress.enabled }}
+    # The store has an address outside: its own signatures decide.
+    - ports: [{port: 9000}]
+      {{- with $.Values.objectStore.ingress.from }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+    {{- if $s.among }}
+    - from: [{podSelector: {matchLabels: {{ include "stores.labels" $c | fromYaml | toJson }}}}]
+      ports:
+        {{- range $s.among }}
+        - {port: {{ . }}}
+        {{- end }}
+    {{- end }}
+    {{- if $s.jobs }}
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ $.Release.Name }}}
+            matchExpressions: [{key: app.kubernetes.io/name, operator: In, values: {{ $s.jobs | toJson }}}]
+      ports:
+        {{- range $s.ports }}
+        - {port: {{ . }}}
+        {{- end }}
+    {{- end }}
+    {{- if and $s.metrics $.Values.networkPolicy.monitoring }}
+    - from: {{- toYaml $.Values.networkPolicy.monitoring | nindent 8 }}
+      ports: [{port: {{ $s.metrics }}}]
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

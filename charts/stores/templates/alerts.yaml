@@ -1,0 +1,40 @@
+{{- if .Values.alerts.enabled }}
+{{- $c := dict "root" . "name" "alerts" }}
+{{- $where := printf "namespace=%q" .Release.Namespace }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "stores.meta" $c | nindent 4 }}
+    {{- with .Values.alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ .Release.Name }}
+      rules:
+        {{- if .Values.valkey.enabled }}
+        # Every installation shares this memory, and a full node refuses the writes of all.
+        - alert: OdinCacheFilling
+          expr: container_memory_working_set_bytes{ {{- $where }}, pod=~"{{ .Release.Name }}-valkey-.*", container="valkey"} > {{ mul .Values.valkey.maxMemoryMiB 1048576 | mulf 0.7 | int64 }}
+          for: 5m
+          labels: {severity: critical}
+          annotations: {summary: {{ "The cache node {{ $labels.pod }} holds more than 70 percent of what it may" | quote }}}
+        {{- end }}
+        - alert: OdinStoreVolumeFilling
+          expr: kubelet_volume_stats_used_bytes{ {{- $where }}, persistentvolumeclaim=~"data-{{ .Release.Name }}-.*"} / kubelet_volume_stats_capacity_bytes > 0.8
+          for: 10m
+          labels: {severity: warning}
+          annotations: {summary: {{ "The volume {{ $labels.persistentvolumeclaim }} is more than 80 percent full" | quote }}}
+        - alert: OdinStoreNodeDown
+          expr: kube_statefulset_status_replicas_ready{ {{- $where }}, statefulset=~"{{ .Release.Name }}-.*"} < kube_statefulset_replicas
+          for: 5m
+          labels: {severity: critical}
+          annotations: {summary: {{ "The store {{ $labels.statefulset }} lacks a node" | quote }}}
+        - alert: OdinStoreJobFailed
+          expr: kube_job_status_failed{ {{- $where }}, job_name=~"{{ .Release.Name }}-(prepare|key-service-backup).*"} > 0
+          for: 1m
+          labels: {severity: warning}
+          annotations: {summary: {{ "The job {{ $labels.job_name }} failed" | quote }}}
+{{- end }}

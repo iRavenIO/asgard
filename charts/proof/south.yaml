@@ -1,0 +1,50 @@
+# The installation south of the proof: nothing is reachable from outside the cluster.
+name: south
+baseURL: https://south-entry.odin-south.svc
+# The certificate is from an authority the proof makes for itself (certs.sh).
+caConfigMapName: proof-ca
+tenantID: tnt_01j0000000000000000000000b
+release: 0.5.0
+secretName: south-odin
+images: {registry: registry.example.org/iraven}
+stores:
+  cache: {address: "stores-valkey.odin-stores.svc:6379"}
+  queue: {address: "nats://stores-nats.odin-stores.svc:4222"}
+  keyService: {address: "http://stores-key-service.odin-stores.svc:8200"}
+  objectStore: {endpoint: "http://stores-object-store.odin-stores.svc:9000"}
+  traceStore: {endpoint: "stores-clickhouse.odin-stores.svc:9000"}
+rqlite: {volumeSize: 256Mi, resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 768Mi}}, keeper: {resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 384Mi}}}}
+upgrade: {workSize: 256Mi, resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}}
+entry: {tlsSecretName: south-tls, copies: 2, behindProxy: false, ingress: {enabled: false}}
+# One small copy of each service: an upgrade still starts the new one before the old one goes.
+products:
+  heimdall:
+    services:
+      auth: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      members: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      keys: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  odin:
+    services:
+      config: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      events: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      mail: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  huginn: {enabled: false}
+  saga:
+    enabled: false
+    services:
+      ingest: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      query: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+      evals: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 384Mi}}}
+  muninn: {enabled: false}
+  yggdrasil: {enabled: false}
+  draupnir:
+    services:
+      web: {copies: 1, resources: {requests: {cpu: 25m, memory: 64Mi}, limits: {memory: 128Mi}}}
+# Without the console there is no installer: the setup job installs.
+setup:
+  enabled: true
+  owner: {email: owner@south.example.org, displayName: Owner}
+  secretName: south-setup
+  keyServiceWarningRead: true
+  settings:
+    odin.brand.name: South

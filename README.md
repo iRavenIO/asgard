@@ -1,0 +1,31 @@
+# Asgard
+
+The Helm charts that install Odin on Kubernetes.
+
+Asgard is one part of Odin, a platform for one tenant that gives an application sign-in, a model gateway, traces, and each user's own encrypted data. What Odin does is on [odin.iraven.io](https://odin.iraven.io).
+
+## Status
+
+Early. There is no public release yet: no images and no packaged charts to install. The code of the images is public, one repository for each product.
+
+Three charts are here. [charts/hlidskjalf](charts/hlidskjalf/README.md) is the one a person installs: from one list it makes `charts/stores` (the stores that installations share) and one `charts/odin` for each installation, through Argo CD. They run seven installations today. What is missing, and what was never shown, stands in [charts/KNOWN-LIMITS.md](charts/KNOWN-LIMITS.md); what changed in each release in [docs/releases.md](docs/releases.md).
+
+## Release
+
+    REGISTRY=registry.example.org/iraven CHARTS=oci://registry.example.org/charts charts/release.sh 0.6.1
+
+It packages the three charts with the version, the release and the digests of the seven images, and pushes them. It fails at once
+when an image is missing. `--dry-run` pushes nothing. So the tag of this repository comes last, after all images are there. A
+packaged `charts/odin` installs its own release only. Test: `charts/tests/release.sh`, which runs a registry of its own.
+
+## Test
+
+    make test
+
+It renders and checks the charts without a cluster. It needs `helm`, `yq`, `crane`, `nginx`, `openssl`, `python3` with PyYAML (or `uv`), and
+the repositories of the products beside this one, for the names and the routes. `make data` tests the small data and needs `rqlited`. `make stores`
+needs `docker` or `podman` (`ENGINE`). `charts/proof/local.sh` installs one installation on a cluster of its own, with kind.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).

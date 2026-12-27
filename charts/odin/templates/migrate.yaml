@@ -1,0 +1,54 @@
+{{- $v := .Values }}
+{{- $on := splitList "," (include "odin.products" .) }}
+# The migrations of each product. On an upgrade they run after `odin upgrade expand` and before anything else changes, and a
+# failure ends the upgrade there. On a first installation the services wait for them.
+{{- /* A Job cannot change, so its name follows what it runs. */}}
+{{- $run := include "odin.run" . }}
+# An account of its own for each product that has a database, in every revision and also for a product that is off: Helm
+# deletes what one revision has as an ordinary object and the next as a hook or not at all, and switching a product on must
+# find the account there before anything else changes.
+{{- range $product := list "heimdall" "odin" "huginn" "saga" "muninn" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $v.name }}-{{ $product }}-migrate
+  labels: {{- include "odin.meta" (dict "root" $ "component" (printf "%s-migrate" $product)) | nindent 4 }}
+  annotations: {argocd.argoproj.io/sync-wave: "-7"}
+{{- end }}
+{{- range $n, $product := $on }}
+{{- if not (has $product (list "yggdrasil" "draupnir")) }}
+{{- $m := dict "root" $ "component" (printf "%s-migrate" $product) "user" 65532 "product" $product }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $v.name }}-{{ $product }}-migrate-{{ $run }}
+  labels: {{- include "odin.meta" $m | nindent 4 }}
+  annotations: {{- include "odin.before" (dict "root" $ "wave" "-1" "weight" (sub $n 10)) | nindent 4 }}
+spec:
+  backoffLimit: 10
+  # Ends before Helm gives up, so no migration goes on after an upgrade was reported failed.
+  activeDeadlineSeconds: {{ $.Values.upgrade.deadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "odin.labels" $m | nindent 8 }}
+        odin/small-data: "yes"
+    spec:
+      serviceAccountName: {{ $v.name }}-{{ $product }}-migrate
+      restartPolicy: OnFailure
+      {{- include "odin.pod" $m | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "odin.image" $m }}
+          args: [migrate]
+          env: {{- include "odin.env" $m | nindent 12 }}
+          resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+          {{- include "odin.container" $m | nindent 10 }}
+          {{- if $.Values.caConfigMapName }}
+          volumeMounts: [{name: ca, mountPath: /etc/odin-ca, readOnly: true}]
+      volumes: [{name: ca, configMap: {name: {{ $.Values.caConfigMapName }}}}]
+          {{- end }}
+{{- end }}
+{{- end }}
