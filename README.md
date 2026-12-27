@@ -6,13 +6,13 @@ Asgard is one part of Odin, a platform for one tenant that gives an application 
 
 ## Status
 
-Early. There is no public release yet: no images and no packaged charts to install. The code of the images is public, one repository for each product.
+Early. The [releases](https://github.com/iRavenIO/asgard/releases) hold the packaged charts. Each image is a file on the release of its own product, for Intel and ARM. [Install](https://odin.iraven.io/docs/install/) shows how to take both into your own registry. Nobody outside iRaven has told us of an installation yet.
 
 Three charts are here. [charts/hlidskjalf](charts/hlidskjalf/README.md) is the one a person installs: from one list it makes `charts/stores` (the stores that installations share) and one `charts/odin` for each installation, through Argo CD. They run seven installations today. What is missing, and what was never shown, stands in [charts/KNOWN-LIMITS.md](charts/KNOWN-LIMITS.md); what changed in each release in [docs/releases.md](docs/releases.md).
 
 ## Release
 
-    REGISTRY=registry.example.org/iraven CHARTS=oci://registry.example.org/charts charts/release.sh 0.6.1
+    REGISTRY=registry.example.org/iraven CHARTS=oci://registry.example.org/charts charts/release.sh 0.6.2
 
 It packages the three charts with the version, the release and the digests of the seven images, and pushes them. It fails at once
 when an image is missing. `--dry-run` pushes nothing. So the tag of this repository comes last, after all images are there. A
