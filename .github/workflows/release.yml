@@ -24,7 +24,9 @@ jobs:
       id-token: write
       attestations: write
     env:
-      REGISTRY: ghcr.io/iravenio
+      # A registry of this run, with the images as the seven releases carry them. A chart names an image by its digest, which is
+      # the same in every registry.
+      REGISTRY: localhost:5000
       CHARTS: oci://ghcr.io/iravenio/charts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,6 +43,22 @@ jobs:
         run: |
           printf '%s' "$TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           printf '%s' "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Take the images from the seven releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          crane registry serve --address localhost:5000 > registry.log 2>&1 &
+          for one in odin:odin heimdall:heimdall huginn:huginn saga:saga muninn:muninn yggdrasil:console draupnir:draupnir; do
+            repository=${one%:*} image=odin-${one#*:}
+            curl -fsSL --retry 3 -o "$image.tar" \
+              "https://github.com/iRavenIO/$repository/releases/download/$GITHUB_REF_NAME/$image-$GITHUB_REF_NAME.oci.tar"
+            skopeo copy -q --all --preserve-digests --dest-tls-verify=false \
+              "oci-archive:$image.tar:$GITHUB_REF_NAME" "docker://$REGISTRY/$image:$GITHUB_REF_NAME"
+            rm "$image.tar"
+            digest=$(crane digest "$REGISTRY/$image:$GITHUB_REF_NAME")
+            gh api "repos/iRavenIO/$repository/attestations/$digest" --jq '.attestations | length' | grep -qvx 0 ||
+              { echo "$image has no signature"; exit 1; }
+          done
       - run: charts/release.sh "$GITHUB_REF_NAME"
       - name: Take them back from the registry
         run: |

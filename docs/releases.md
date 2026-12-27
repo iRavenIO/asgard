@@ -7,6 +7,9 @@ What a person who runs Odin has to know. The newest release is first.
 **New**
 
 - `appClients` in the chart gives an app its client from the settings of the installation, so that nobody signs in to register it.
+- GitHub builds and signs the release. The images are `ghcr.io/iravenio/odin-<part>`, the charts
+  `oci://ghcr.io/iravenio/charts`. Each image is also a file on the release of its own repository, for an installation that
+  cannot reach that registry.
 
 **Repaired**
 
