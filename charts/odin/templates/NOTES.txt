@@ -18,6 +18,10 @@ that one upgrade. Where a job cannot see the old copies, set upgrade.oldCopiesCh
 The steps that run by themselves: upgrade.hooks={{ $v.upgrade.hooks }}.{{ if eq $v.upgrade.hooks "auto" }} With Argo CD set it to always after the
 first installation.{{ end }}
 
+{{- if and $v.entry.behindProxy (not $v.networkPolicy.enabled) }}
+Any pod of the cluster can write a false caller's address, which the limits per address and the record of events rely on.
+To close this, set networkPolicy.enabled to true and name your ingress in entry.from.
+{{- end }}
 {{- if not $v.monitoring.enabled }}
 monitoring is off: nobody learns that the copies of rqlite fail or that its memory fills. Turn it on.
 {{- end }}

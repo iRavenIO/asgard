@@ -29,4 +29,17 @@ refused 'documents' -f "$1" --set 'documents[0].name=Policy,documents[0].label=R
 helm template north "$chart" -f "$1" --is-upgrade --set setup.enabled=true,setup.again=true,setup.owner.email=a@b.example,setup.secretName=s,setup.keyServiceWarningRead=true \
   --set 'setup.settings.odin\.brand\.name=N,setup.settings.saga\.capture=facts' -s templates/setup.yaml > "$T/again" 2>&1 || true
 grep -q '^kind: Job' "$T/again" && echo "ok: setup runs again when asked" || { echo "FAILED: setup cannot run again"; exit 1; }
+# The warning about a false caller's address comes only behind a proxy without network policies. NOTES.txt shows in an
+# install, not in a template; this one asks no cluster.
+words="write a false caller's address"
+for case in true,false,1 true,true,0 false,false,0 false,true,0; do
+  IFS=, read -r proxy policies want <<END
+$case
+END
+  KUBECONFIG=/dev/null helm install north "$chart" -f "$1" --dry-run=client \
+    --set "entry.behindProxy=$proxy,networkPolicy.enabled=$policies,entry.from[0].ipBlock.cidr=192.0.2.0/24" > "$T/notes"
+  got=$(sed -n '/^NOTES:/,$p' "$T/notes" | grep -c "$words" || true)
+  [ "$got" = "$want" ] && echo "ok: the warning with behindProxy $proxy, network policies $policies: $want" ||
+    { echo "FAILED: the warning with behindProxy $proxy, network policies $policies: $got, not $want"; exit 1; }
+done
 python3 -I "$chart/tests/render.py" "$T"
