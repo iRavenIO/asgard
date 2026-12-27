@@ -257,5 +257,7 @@ Read `kubectl logs <name>-rqlite-0 -c keeper` (and of 1 and 2); the node that le
   that the first one makes. A key service outside gets each service's own token, and each service may then review tokens.
 - Services may call every pod in the cluster: providers and webhooks can be there.
 - Pods call each other through `baseURL`, so they must be able to reach it.
-- With `entry.behindProxy` name the ingress in `entry.from`. Whoever else reaches the entry can write a false caller's address.
+- Keep `networkPolicy.enabled` true, on a network that enforces policies: without it any pod can reach the services directly and
+  write a false caller's address. With `entry.behindProxy` name the ingress in `entry.from` as well: whoever else reaches the entry
+  can write a false address.
 - The sizes in `values.yaml` are guesses until they are measured.

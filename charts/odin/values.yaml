@@ -174,12 +174,11 @@ entry:
   resources: {requests: {cpu: 100m, memory: 64Mi}, limits: {memory: 256Mi}}
   # Who stands before the entry and writes the caller's address: true for an ingress or a proxy that adds it to X-Forwarded-For,
   # false where the callers reach the entry itself.
-  # When this is true and networkPolicy.enabled is false, any pod of the cluster can write a false caller's address, which the
-  # limits per address and the record of events rely on. To close this, set networkPolicy.enabled to true and name your ingress
-  # in entry.from.
+  # When this is true, name your ingress in entry.from and keep networkPolicy.enabled true: whoever else reaches the entry can
+  # write a false caller's address.
   behindProxy: true
-  # Who may reach the entry: a list of peers of a NetworkPolicy. Empty: everybody. With `behindProxy` name the ingress here:
-  # whoever else reaches the entry can write a false address.
+  # Who may reach the entry: a list of peers of a NetworkPolicy. Empty: everybody. It holds only with networkPolicy.enabled
+  # true. With `behindProxy` name the ingress here: whoever else reaches the entry can write a false address.
   from: []
   service: {type: ClusterIP, annotations: {}}
   ingress:
@@ -233,6 +232,9 @@ scheduling:
   tolerations: []
 
 networkPolicy:
+  # When false, any pod of the cluster can reach the services directly and write a false caller's address, which the limits per
+  # address and the record of events rely on. true closes this, on a network that enforces policies. Behind a proxy entry.from
+  # has to name the ingress as well.
   enabled: true
   # Who may read metrics: a list of peers of a NetworkPolicy.
   monitoring: []
