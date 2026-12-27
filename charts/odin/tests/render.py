@@ -120,4 +120,9 @@ clients = [json.loads(o["data"]["clients.json"]) for o in named if o["kind"] == 
 check(len(apps) == 1 and apps[0].endswith("heimdall-members") and clients == [[{"id": "cli_example_app", "name": "Example", "redirect_uris": ["org.example.app:/callback"], "direct_signin": True, "own_app": True}]], f"one service gets the clients of the apps {apps} {clients}")
 check("app-clients" not in json.dumps(install), "without a word there are none")
 
+# The quota: nothing without a word, both objects with it.
+bounds = lambda docs: {o["kind"]: o["spec"] for o in docs if o["kind"] in ("ResourceQuota", "LimitRange")}
+check(bounds(install) == {}, "without a word there is no quota")
+check(bounds(load("quota")) == {"ResourceQuota": {"hard": {"pods": 50}}, "LimitRange": {"limits": [{"type": "Container"}]}}, f"a quota and a limit range as they stand {bounds(load('quota'))}")
+
 sys.exit(1 if failed else 0)
