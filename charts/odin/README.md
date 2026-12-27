@@ -226,6 +226,14 @@ It makes the backup the newest copy, the database closes, the backup is loaded, 
 since the backup is gone. Stop the services first. Never load anything with `/db/load` yourself: the keeper would load the
 newest copy over it.
 
+A lost volume needs no command: an empty database loads the newest whole copy by itself. This was shown on a local cluster
+of [kind](https://kind.sigs.k8s.io) with `rqlite.nodes: 1`, a volume, a daily copy and `rqlite.expectData: true`
+(`charts/proof/local.sh` with `DISK=yes`). The proof asked for the copy itself and did not wait for the hour of the day:
+
+- After the volume was deleted, the pod was not ready while the object store was away. When the store was back, the copy of
+  the day was loaded: what was written before the copy was there, what was written after it was gone.
+- With a store that held no copy the pod stayed not ready and said `no whole copy, although one is expected`.
+
 ### When the pods of rqlite are not ready
 
 Read `kubectl logs <name>-rqlite-0 -c keeper` (and of 1 and 2); the node that leads says why.

@@ -6,7 +6,8 @@
 # The images of the products, rqlite, curl, nginx and the stores must be on this computer already, in $ENGINE: none is built
 # or pulled here. kind pulls its own node image if it is not here yet. With NEXT the upgrade goes to that release and both
 # ways back are walked; without it only a value changes, the steps of `odin upgrade` find nothing to do, and `restore` is
-# shown with a backup taken here. Everything made is named odin-proof: the cluster and, with docker, its network.
+# shown with a backup taken here. With DISK the volume of rqlite is lost at the end: the copy of the day comes back, and with
+# an empty store of copies the pod stays not ready. Everything made is named odin-proof: the cluster and, with docker, its network.
 # It never touches another cluster: it refuses to run while the current context is another one than kind-odin-proof.
 set -eu
 CLUSTER=odin-proof
@@ -237,4 +238,79 @@ else
   for pod in $nodes; do k -n odin-north logs "north-rqlite-$pod" -c keeper; done | grep 'the database is open: loaded' || stop "no keeper says that it loaded a copy"
 fi
 reaches "after the full stop"
+
+if [ "${DISK:-}" = yes ]; then
+  # write <statements as JSON>
+  write() {
+    # shellcheck disable=SC2016 # the shell of the pod fills it in
+    answer=$(k -n odin-north exec north-rqlite-0 -c keeper -- sh -c 'printf "user = \"odin:%s\"\n" "$RQLITE_PASSWORD" |
+      curl -sf -K - -H "Content-Type: application/json" -d "$1" "http://127.0.0.1:4001/db/execute"' write "$1")
+    case $answer in *'"error"'*) stop "rqlite refuses $1: $answer" ;; esac
+  }
+  copies_made() { k -n odin-north logs north-rqlite-0 -c keeper | grep -c 'kept rqlite/' || true; }
+  # The database stops, its volume goes, and it starts again.
+  lose_volume() {
+    k -n odin-north scale statefulset north-rqlite --replicas=0
+    k -n odin-north wait --for=delete pod/north-rqlite-0 --timeout 5m
+    k -n odin-north delete pvc data-north-rqlite-0 --timeout 5m
+    k -n odin-north scale statefulset north-rqlite --replicas=1
+  }
+  is_ready() { k -n odin-north get pod north-rqlite-0 -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}'; }
+  # stays_closed <reason>: the pod says the reason, and for half a minute it is not ready.
+  stays_closed() {
+    tries=0
+    until why=$(k -n odin-north exec north-rqlite-0 -c keeper -- sh /scripts/ready.sh 2>&1); echo "$why" | grep -q "$1"; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 100 ] || stop "the pod does not say \"$1\": $why"
+      sleep 3
+    done
+    for _ in 1 2 3 4 5 6; do
+      [ "$(is_ready)" = False ] || stop "the pod is ready, although it says: $why"
+      sleep 5
+    done
+    echo "local: not ready: $(echo "$why" | grep "$1")"
+  }
+
+  say "the volume is lost: the copy of the day comes back"
+  upgrade --set rqlite.expectData=true
+  write '["CREATE TABLE proof_lost (v)", "INSERT INTO proof_lost VALUES (1)"]'
+  had=$(copies_made)
+  k -n odin-north exec north-rqlite-0 -c keeper -- touch /tmp/keeper/wake
+  tries=0
+  until [ "$(copies_made)" -gt "$had" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 30 ] || stop "the keeper made no copy of the day"
+    sleep 2
+  done
+  write '["INSERT INTO proof_lost VALUES (2)"]'
+  # The store of the copies is held back, so that the time before the copy is loaded can be seen.
+  k -n odin-stores scale statefulset stores-object-store --replicas=0
+  k -n odin-stores wait --for=delete pod/stores-object-store-0 --timeout 5m
+  lose_volume
+  stays_closed "the object store answers"
+  k -n odin-stores scale statefulset stores-object-store --replicas=1
+  k -n odin-stores rollout status statefulset/stores-object-store --timeout 10m
+  ready
+  # A pod is ready only while the database is open, so the first time it opened must be by loading a copy.
+  opened=$(k -n odin-north logs north-rqlite-0 -c keeper | grep 'the database is open: ' | head -n 1)
+  case $opened in *'the database is open: loaded rqlite/'*) echo "$opened" ;; *) stop "the database did not open by loading a copy: '$opened'" ;; esac
+  got=$(query 'SELECT v FROM proof_lost')
+  [ "$got" = '[[1]]' ] || stop "after the lost volume the table holds '$got', not what the copy of the day has: [[1]]"
+  [ "$(query "SELECT version, state FROM odin_install")" = "$before" ] || stop "the installation is not as it was: $before"
+  reaches "the copy of the day is loaded"
+
+  say "the volume is lost and the store holds no copy: not ready"
+  # Everything of this installation in the bucket goes, also the mark that data is expected: only expectData is left.
+  k -n odin-north exec -i north-rqlite-0 -c keeper -- sh -eu <<'END'
+printf 'user = "%s:%s"\n' "$S3_ACCESS_KEY" "$S3_SECRET_KEY" > /tmp/proof-s3
+s3() { curl -sSf -K /tmp/proof-s3 --aws-sigv4 "aws:amz:$S3_REGION:s3" "$@"; }
+list() { s3 "$S3_ENDPOINT/$S3_BUCKET/?list-type=2&prefix=$(echo "$PREFIX/" | sed 's|/|%2F|g')"; }
+list | grep -o '<Key>[^<]*' | cut -c6- | while read -r key; do s3 -X DELETE "$S3_ENDPOINT/$S3_BUCKET/$key"; done
+left=$(list)
+rm /tmp/proof-s3
+case $left in *'<Key>'*) echo "objects are left" >&2; exit 1 ;; *'<ListBucketResult'*) ;; *) exit 1 ;; esac
+END
+  lose_volume
+  stays_closed "no whole copy, although one is expected"
+fi
 say "all of it passed"
