@@ -26,9 +26,13 @@ refused 'rqlite.backupAt is the hour of a daily copy' -f "$1" $on_disk --set rql
 refused 'backupAt' -f "$1" $on_disk --set rqlite.backupEvery=24h,rqlite.backupAt=3am
 refused 'such as 1m or 24h' -f "$1" $on_disk --set rqlite.backupEvery=1d
 refused 'documents' -f "$1" --set 'documents[0].name=Policy,documents[0].label=Rules'
+with_setup() {
+  helm template north "$chart" "$@" --set setup.enabled=true,setup.owner.email=a@b.example,setup.secretName=s,setup.keyServiceWarningRead=true \
+    --set 'setup.settings.odin\.brand\.name=N,setup.settings.saga\.capture=facts'
+}
+with_setup -f "$1" | yq -o=json -I=0 'select(. != null)' > "$T/setup"
 # Setup that has not ended can be run again on an upgrade.
-helm template north "$chart" -f "$1" --is-upgrade --set setup.enabled=true,setup.again=true,setup.owner.email=a@b.example,setup.secretName=s,setup.keyServiceWarningRead=true \
-  --set 'setup.settings.odin\.brand\.name=N,setup.settings.saga\.capture=facts' -s templates/setup.yaml > "$T/again" 2>&1 || true
+with_setup -f "$1" --is-upgrade --set setup.again=true -s templates/setup.yaml > "$T/again" 2>&1 || true
 grep -q '^kind: Job' "$T/again" && echo "ok: setup runs again when asked" || { echo "FAILED: setup cannot run again"; exit 1; }
 # The warning about a false caller's address comes whenever network policies are off, and names what closes it. NOTES.txt
 # shows in an install, not in a template; this one asks no cluster.

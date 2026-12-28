@@ -52,6 +52,12 @@ for o in upgrade:
 else:
     check(True, "a busy upgrade is tried again")
 
+# No job waits for ever: one whose pod cannot be made or started fails too.
+specs = {o["metadata"]["name"]: o["spec"] if o["kind"] == "Job" else o["spec"]["jobTemplate"]["spec"]
+         for docs in (load("setup"), upgrade, load("disk")) for o in docs if o["kind"] in ("Job", "CronJob")}
+endless = sorted(n for n, s in specs.items() if not s.get("activeDeadlineSeconds"))
+check(any("-setup-" in n for n in specs) and not endless, f"every job has a deadline {endless}")
+
 # The alert on a failed job names the jobs there are.
 exprs = [r["expr"] for o in alerts if o["kind"] == "PrometheusRule" for g in o["spec"]["groups"] for r in g["rules"]]
 jobs = [o["metadata"]["name"] for o in alerts if o["kind"] == "Job"]
