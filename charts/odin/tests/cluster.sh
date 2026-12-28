@@ -16,7 +16,12 @@ store= gen=0 n1= n2= n3= k1= k2= k3= failed=0
 say() { echo "== $*"; }
 ok() { echo "ok: $*"; }
 no() { echo "FAILED: $*"; failed=$((failed + 1)); }
-start_store() { python3 -I "$tests/store.py" "$base" "$T/store" > "$T/store.log" 2>&1 & store=$!; sleep 1; }
+# within <seconds> <command ...>: asks every second until the command succeeds.
+within() { left=$1; shift; until "$@"; do left=$((left - 1)); [ "$left" -ge 0 ] || return 1; sleep 1; done; }
+start_store() {
+  python3 -I "$tests/store.py" "$base" "$T/store" > "$T/store.log" 2>&1 & store=$!
+  within 120 curl -s -o /dev/null "$S3_ENDPOINT/" || no "the store does not start"
+}
 stop_store() { kill "$store" 2>/dev/null; wait "$store" 2>/dev/null; store=; }
 http() { echo "127.0.0.1:$((base + $1 * 10 + 1))"; }
 # start <node>: a node with an empty folder of its own, as a new pod has, and its keeper.
@@ -28,6 +33,9 @@ start() {
   rqlited -node-id="node$1" -http-addr="$(http "$1")" -raft-addr="127.0.0.1:$((base + $1 * 10 + 2))" -bootstrap-expect=3 \
     -join="$joins" -auth="$T/auth.json" -join-as=odin "$dir" > "$T/node$1.$gen.log" 2>&1 &
   eval "n$1=$!"
+  keeper "$1"
+}
+keeper() {
   SELF=$(http "$1") sh ${KFLAGS:-} "$T/keeper.sh" >> "$T/keeper$1.log" 2>&1 &
   eval "k$1=$!"
 }
@@ -40,15 +48,14 @@ all_up() { start 1; start 2; start 3; }
 all_down() { stop 1; stop 2; stop 3; }
 trap 'all_down; [ -n "$store" ] && stop_store' EXIT
 ready() { SELF=$(http "$1") sh "$files/ready.sh" >/dev/null 2>&1; }
-all_ready() {
-  i=0
-  until ready 1 && ready 2 && ready 3; do
-    i=$((i + 1))
-    [ "$i" -gt 60 ] && return 1
-    sleep 1
-  done
-}
-# never_ready <seconds>: no node becomes ready.
+open_on_all() { ready 1 && ready 2 && ready 3; }
+all_ready() { within 120 open_on_all; }
+# said <pattern>: how many lines of the keepers match. more <pattern> <number>: more lines than that.
+said() { cat "$T"/keeper?.log 2>/dev/null | grep -cE "$1" || :; }
+more() { [ "$(said "$1")" -gt "$2" ]; }
+# What a keeper says when it has looked at the store and decided.
+decided='stays closed|the database is open'
+# never_ready <seconds>: no node becomes ready. The time is fixed: it shows that something does not happen.
 never_ready() {
   i=0
   while [ "$i" -lt "$1" ]; do
@@ -62,11 +69,20 @@ value() { curl -s -K "$T/auth" "http://$(http "${2:-1}")/db/query?level=strong&q
 rows() { value 'SELECT%20group_concat(v)%20FROM%20t' "${1:-1}"; }
 how() { value 'SELECT%20how%20FROM%20chart_gate'; }
 copies() { find "$T/store/b/rqlite/tnt_test/auto" -name '*.sqlite' 2>/dev/null | sort; }
-wait_copies() { i=0; until [ "$(copies | wc -l)" -ge "$1" ] && [ -f "$(copies | tail -n 1).sha256" ]; do i=$((i + 1)); [ "$i" -gt 30 ] && return 1; sleep 1; done; }
+# A copy counts when its keeper has read it back and says so.
+copied() {
+  [ "$(copies | wc -l)" -ge "$1" ] || return 1
+  last=$(copies | tail -n 1)
+  [ -f "$last.sha256" ] && grep -qh "^keeper: kept .*/${last##*/}\$" "$T"/keeper?.log
+}
+# wait_copies <number> [seconds]
+wait_copies() { within "${2:-120}" copied "$1"; }
 # many <number>: at least so many copies, each with one row more. age <number>: the oldest of them are of 2020.
 many() {
-  i=0
-  while [ "$(copies | wc -l)" -lt "$1" ] && [ "$i" -lt 30 ]; do i=$((i + 1)); sql '["INSERT INTO t VALUES(7)"]'; sleep 2; done
+  while have=$(copies | wc -l) && [ "$have" -lt "$1" ]; do
+    sql '["INSERT INTO t VALUES(7)"]'
+    wait_copies $((have + 1)) || return 1
+  done
 }
 age() { for f in $(copies | head -n "$1"); do touch -t 202001010000 "$f" "$f.sha256"; done; }
 snapshot() { (cd "$T/store" && find . -type f ! -name alive -exec sha256sum {} + | sort); }
