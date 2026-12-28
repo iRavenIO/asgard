@@ -151,8 +151,8 @@ helm.sh/hook-delete-policy: before-hook-creation
 - {product: heimdall, service: auth, path: '^/heimdall/(\.well-known|authorize|token|userinfo|revoke|logout)(/|$)'}
 - {product: heimdall, service: auth, path: '^/heimdall/v1/(signin|register|password|me|install)(/|$)'}
 - {product: heimdall, service: members, path: '^/heimdall/v1/(users|user-attributes|groups|members|invites|providers|clients)(/|$)'}
-- {product: heimdall, service: keys, path: '^/heimdall/v1/keys(/|$)'}
-- {product: odin, service: config, path: '^/odin/v1/(settings|resources|documents|install|brand|portal)(/|$)'}
+- {product: heimdall, service: keys, path: '^/heimdall/v1/(keys|key-clients|key-scopes)(/|$)'}
+- {product: odin, service: config, path: '^/odin/v1/(settings|resources|documents|install|brand|portal|products)(/|$)'}
 - {product: odin, service: events, path: '^/odin/v1/(events|webhooks|alerts)(/|$)'}
 - {product: huginn, service: gateway, path: '^/huginn/(v1/(chat|responses|messages|embeddings|models)|p)(/|$)'}
 - {product: huginn, service: catalog, path: '^/huginn/v1/admin(/|$)'}

@@ -28,7 +28,10 @@
           "heimdall",
           "huginn",
           "saga",
-          "muninn"
+          "muninn",
+          "brokkr",
+          "forseti",
+          "vor"
         ]
       }
     },
@@ -1686,7 +1689,10 @@
                   "heimdall",
                   "huginn",
                   "saga",
-                  "muninn"
+                  "muninn",
+                  "brokkr",
+                  "forseti",
+                  "vor"
                 ]
               }
             }
