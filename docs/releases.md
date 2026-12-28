@@ -2,6 +2,38 @@
 
 What a person who runs Odin has to know. The newest release is first.
 
+## 0.7.0
+
+**Update soon.** This release closes three faults in security. All releases before it have them.
+
+- An act that asks for a new sign-in (a passkey, a new address, an own key, a right given to somebody) now wants a real proof
+  of the person: the password, a code, a passkey or a mailed code. A sign-in through an outside provider that did not ask again is no
+  proof. The console asks in a small window, without a new sign-in.
+- A rule on an attribute of a user also holds when the token was too long to carry the attributes: Huginn then reads them from
+  Heimdall's record. Before, such a rule was passed over.
+- Text that Saga's judge has to judge cannot speak to the judge any more.
+
+**New**
+
+- A password that somebody else set is good only for choosing an own one, at the first sign-in.
+- A key belongs to a client that outlives it. A caller can bound what one run of an agent may cost.
+- Saga cuts a dataset into parts and keeps one aside, tries a system text, and says of a comparison: better, worse, not shown, or too few.
+- A repeated create or change makes nothing twice, also after a loss of the cache.
+- `quota` in the chart sets limits for the namespace of an installation. The chart warns when network policies are off.
+- Muninn takes no more memory than its container has, and says beforehand what a small container means for templates.
+
+**Know before the upgrade**
+
+- There are new migrations. The upgrade makes a copy of the database first, and after the step `finish` only that copy leads back to 0.6.
+- Own sign-in pages must know the state `new_password` before the upgrade. Without it a person with a given password cannot finish a sign-in there.
+- An account that has only an outside provider, in an installation with mail, proves itself by a mailed link. Without mail, whoever runs the
+  installation makes a link for a password: `heimdall password-link <address>`.
+- The answer of a judge must be one JSON object with a value, alone or in one code fence. An instruction that asks for an introduction must
+  be changed. A judge shows `problem` for a day when an answer gave no score for this reason.
+- The name of a shared space that is still being made answers 503 `busy`, no longer 409.
+- While the upgrade runs, a copy of 0.6 can end an experiment with a system text or parts as `failed`, reason `part_missing`, without a call. "Continue"
+  lets it run.
+
 ## 0.6.2
 
 **New**
