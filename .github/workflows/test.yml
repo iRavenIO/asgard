@@ -33,9 +33,9 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -qy nginx-light python3-yaml
           sudo systemctl stop nginx
           helm version && yq --version && nginx -v && crane version
-      # The names, the routes and the paths come from the code of the products.
+      # The names, the routes and the paths come from the code of the products, at the commits of charts/products.txt.
       - name: Fetch the products
-        run: for r in odin heimdall huginn saga muninn; do git clone -q --depth 1 "https://github.com/iRavenIO/$r" "../$r"; done
+        run: charts/tests/products.sh
       - run: make test
 
   data:

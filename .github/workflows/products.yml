@@ -1,0 +1,27 @@
+# The names and the routes against the newest of each product. No rule of the branch waits for it: it is red when a product
+# has moved away from the charts, and it opens nothing by itself. The required check uses the commits of charts/products.txt.
+name: Products
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  main:
+    name: Compare with the newest of the products
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: charts/tests/products.sh main
+      - run: python3 charts/odin/tests/names.py
+      - run: python3 charts/odin/tests/routes.py
+        if: ${{ !cancelled() }}
