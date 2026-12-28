@@ -40,8 +40,11 @@ if WORK=$T/work SELF=$(http 1) RESTORE_WAIT=120 sh "$T/keeper.sh" restore "$T/as
 
 stop 1
 rm -rf "$T/disk"
+made=$(said '^keeper: kept ')
 up
 if wait_ready && [ "$(rows)" = '"1"' ]; then ok "a lost volume: the newest copy is loaded"; else no "lost volume: $(rows)"; fi
+# The keeper copies what it has loaded by itself: only a copy after that one answers a person.
+within 120 more '^keeper: kept ' "$made" || no "no copy after the load"
 
 n=$(copies | wc -l)
 sql '["INSERT INTO t VALUES(8)"]'

@@ -18,6 +18,12 @@ def fault(name, once=False):
         return 0
 
 
+def hold():
+    """Until a test makes the file "go" beside the store's folder."""
+    while not os.path.exists(os.path.join(os.path.dirname(ROOT), "go")):
+        time.sleep(0.1)
+
+
 def denied(key):
     """A file "deny" beside the store's folder holds the end of a key that the store lists but does not give."""
     try:
@@ -57,7 +63,8 @@ class Store(BaseHTTPRequestHandler):
             body = "".join(f"<Contents><Key>{k}</Key><LastModified>{when(k)}</LastModified></Contents>" for k in keys[:4])
             body += f"<IsTruncated>{'true' if len(keys) > 4 else 'false'}</IsTruncated>"
             # The answer is as the store was when it was asked, and arrives late.
-            time.sleep(fault("slowlist", once=True))
+            if fault("slowlist", once=True):
+                hold()
             return self.answer(200, f"<ListBucketResult>{body}</ListBucketResult>".encode())
         if denied(key):
             return self.answer(500)
@@ -67,7 +74,8 @@ class Store(BaseHTTPRequestHandler):
         with open(file, "rb") as f:
             data = f.read()
         if self.command == "GET" and key.endswith(".sqlite"):
-            time.sleep(fault("slow", once=True))
+            if fault("slow", once=True):
+                hold()
             if fault("flip", once=True):
                 data = data[:-1] + bytes([data[-1] ^ 1])
         return self.answer(200, data)

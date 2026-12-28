@@ -8,7 +8,7 @@ schema='["CREATE TABLE odin_schema_migration(number)","CREATE TABLE t(v)","INSER
 fresh() {
   all_down
   [ -n "$store" ] && stop_store
-  rm -f "$T/garbage" "$T/slow" "$T/flip" "$T/full" "$T/damage" "$T/deny" "$T/slowlist"
+  rm -f "$T/garbage" "$T/slow" "$T/flip" "$T/full" "$T/damage" "$T/deny" "$T/slowlist" "$T/go"
   old=$(mktemp -d "$T/old.XXXXXX")
   mv "$T/store" "$old" && mkdir -p "$T/store/b"
   # The waits read the logs: each fault starts with empty ones.
@@ -44,15 +44,20 @@ lead() {
   say "a node that lost the lead loads nothing over an open database"
   one_copy
   all_down
-  echo 20 > "$T/slow"
+  echo 1 > "$T/slow"
   all_up
   within 120 test ! -f "$T/slow" || no "no download"
   within 120 found_leader || no "no leader"
+  # No copy from here on: the row written below lies in the database and nowhere else, so none brings it back.
+  touch "$T/full"
   within 120 stepped_down || no "the lead did not change"
   all_ready || no "the next leader did not open"
   curl -sf -K "$T/auth" -H 'Content-Type: application/json' -d '["INSERT INTO t VALUES(99)"]' "http://$(http 1)/db/execute" > /dev/null
-  within 120 grep -qE 'not loaded|open: loaded' "$T/keeper$first.log" || no "the slow load did not end"
+  # Only now the old keeper gets its download.
+  touch "$T/go"
+  within 120 grep -qE 'not loaded|open: loaded' "$T/keeper$first.log" || no "the old keeper does not say how its load ended"
   if has_row 99; then ok "the row written meanwhile is there"; else no "lead: the row is gone: $(rows)"; fi
+  rm -f "$T/full"
 }
 newer() { open_on_all && has_row 2 "$halted"; }
 behind() {
@@ -69,7 +74,10 @@ behind() {
   DIR=$old
   start "$halted"
   DIR=
+  # The two new nodes only join: else they may form a cluster of their own, which is empty and not behind.
+  EXPECT=0 JOIN=127.0.0.1:$((base + halted * 10 + 2))
   start "$lead_now"; start "$other"
+  EXPECT= JOIN=
   # The nodes open with the older data first, then the keeper closes them and loads the copy.
   if within 120 newer; then ok "the newer copy is loaded: $(rows "$halted")"; else no "behind: $(rows "$halted")"; fi
 }
@@ -122,7 +130,7 @@ stale() {
   fresh
   # A leader looks at the store only now and then: nothing raises the number again before it sees what was written.
   EVERY=20
-  echo 40 > "$T/slowlist"
+  echo 1 > "$T/slowlist"
   all_up
   within 120 test ! -f "$T/slowlist" || no "no list"
   within 120 found_leader || no "no leader"
@@ -132,7 +140,9 @@ stale() {
   # From here on no copy can be stored: the row below is in the database and nowhere else.
   touch "$T/full"
   curl -sf -K "$T/auth" -H 'Content-Type: application/json' -d '["INSERT INTO t VALUES(99)"]' "http://$(http 1)/db/execute" > /dev/null
-  # A fixed time: the late list must arrive and the next leader look again, and a right keeper says nothing about it.
+  # Only now the old keeper gets its list.
+  touch "$T/go"
+  # A fixed time: the next leader must look again, and a right keeper says nothing about the late list.
   sleep 45
   if all_ready && has_row 99; then ok "the row written meanwhile is there: $(rows)"; else no "stale: the row is gone: $(rows)"; fi
   rm -f "$T/full"

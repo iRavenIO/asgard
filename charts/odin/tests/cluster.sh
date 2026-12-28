@@ -30,8 +30,8 @@ start() {
   dir=${DIR:-$T/data$gen}
   eval "d$1=$dir"
   joins="127.0.0.1:$((base + 12)),127.0.0.1:$((base + 22)),127.0.0.1:$((base + 32))"
-  rqlited -node-id="node$1" -http-addr="$(http "$1")" -raft-addr="127.0.0.1:$((base + $1 * 10 + 2))" -bootstrap-expect=3 \
-    -join="$joins" -auth="$T/auth.json" -join-as=odin "$dir" > "$T/node$1.$gen.log" 2>&1 &
+  rqlited -node-id="node$1" -http-addr="$(http "$1")" -raft-addr="127.0.0.1:$((base + $1 * 10 + 2))" -bootstrap-expect="${EXPECT:-3}" \
+    -join="${JOIN:-$joins}" -auth="$T/auth.json" -join-as=odin "$dir" > "$T/node$1.$gen.log" 2>&1 &
   eval "n$1=$!"
   keeper "$1"
 }
