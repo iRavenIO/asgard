@@ -145,7 +145,17 @@ Setup makes the owner through `baseURL`. So the address must lead to this cluste
 installation starts. Setup first asks the address who it is, for up to five minutes, and sends the owner's password only when this
 installation answers. After that it fails and says so; nothing was sent, and it can run again.
 
-Where setup did not end, for example with a wrong mail address, correct the value and upgrade with `setup.again: true`.
+The setup job fails when it has not ended after `upgrade.deadlineSeconds` and 600 seconds more, 35 minutes as the chart
+comes, also when its pod could not be made or started. Kubernetes then removes the pod and its log: `kubectl describe job` and
+the events of the namespace say what happened.
+
+Where setup did not end, for example with a wrong mail address, correct the cause, delete the failed job and upgrade with
+`setup.again: true`:
+
+    kubectl -n <namespace> delete job -l app.kubernetes.io/instance=<name>,app.kubernetes.io/name=setup
+
+Without the deletion, a job whose values of setup did not change keeps its name and does not run again, for example after you
+made a missing Secret or gave the quota more room.
 
 With Argo CD set `upgrade.hooks: always` after the first installation: Argo CD never says that it upgrades.
 
@@ -279,8 +289,8 @@ another), `monitoring` on:
 - Every container, also those that run first and those of the jobs, has `requests.cpu`, `requests.memory` and `limits.memory`.
   If you give `resources` of your own, give all three: a pod that misses one of those that the quota counts is refused. No pod
   appears, and `kubectl -n <namespace> get events` says which one is missing.
-- A quota that is too small refuses the new pods too. The roll-out waits and the old pods go on. The jobs of the migrations
-  and of the upgrade fail at their deadline. The setup job has none: it waits without a word until the quota has room.
+- A quota that is too small refuses the new pods too. The roll-out waits and the old pods go on. The jobs of the migrations,
+  of the upgrade and of setup fail at their deadline.
 - Under plain Helm the jobs before an upgrade run before a changed `quota` is applied. To raise it for a new release, upgrade once
   with the new quota and the old release first. Argo CD applies the quota first.
 

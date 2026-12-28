@@ -30,6 +30,8 @@ metadata:
 spec:
   # It needs every service, the entry and the base address, so on a new installation the first tries fail.
   backoffLimit: 20
+  # Its tries begin with the installation: the time of the migrations, then 600 seconds as the step `wait` of the upgrade has.
+  activeDeadlineSeconds: {{ add $v.upgrade.deadlineSeconds 600 }}
   template:
     metadata:
       labels:
