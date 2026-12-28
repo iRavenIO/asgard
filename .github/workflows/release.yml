@@ -36,6 +36,11 @@ jobs:
         with:
           go-version: stable
           cache: false
+      # An upgrade judges a database by these numbers, so a wrong one, or one that cannot be read, stops the release.
+      - name: Compare the migration numbers of Odin with the files of every product
+        run: |
+          git clone -q --depth 1 --branch "$GITHUB_REF_NAME" https://github.com/iRavenIO/odin "$RUNNER_TEMP/odin"
+          cd "$RUNNER_TEMP/odin" && go run ./scripts/checkfiles "$GITHUB_REF_NAME"
       - run: go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
       - name: Sign in to the registry
         env:
