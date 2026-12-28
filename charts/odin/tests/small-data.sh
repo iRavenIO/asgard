@@ -89,7 +89,8 @@ if all_ready && [ "$(rows 2)" = "$had" ] && [ "$(rows 3)" = "$had" ]; then ok "t
 say "old copies are thinned"
 many 9 || no "too few copies"
 old=$(copies | head -n 3)
-age 3
+# All but the newest are old, so that only the rule of the five newest keeps four of them.
+age $(($(copies | wc -l) - 1))
 sql '["INSERT INTO t VALUES(5)"]'
 left() { for f in $old; do [ -f "$f" ] && echo "$f"; done | wc -l; }
 thinned() { [ "$(left)" -lt 2 ]; }
