@@ -160,6 +160,10 @@ check(sorted(mounts) == ["/data", "/etc/pi", "/home/node", "/run/odin", "/tmp"] 
       f"the guest's mounts {container['volumeMounts']}")
 check(pod["securityContext"]["runAsUser"] == 1000 and container["securityContext"]["readOnlyRootFilesystem"] is True,
       "the guest runs as user 1000 with a read-only root")
+init = pod["initContainers"][0]
+check(init["volumeMounts"] == [mounts["/data"]] and init["securityContext"]["runAsUser"] == 0
+      and init["securityContext"]["capabilities"] == {"drop": ["ALL"], "add": ["CHOWN", "FOWNER"]},
+      "only the guest's data mount is available to the permission initializer")
 closed = next(o for o in guest if o["kind"] == "NetworkPolicy" and o["metadata"]["name"].endswith("-pi-roam"))
 check(closed["spec"]["podSelector"]["matchLabels"] == deployment["template"]["metadata"]["labels"], "the guest's network policy names the guest's pods")
 clients = [json.loads(o["data"]["clients.json"]) for o in guest if o["kind"] == "ConfigMap" and "clients.json" in o.get("data", {})]
