@@ -121,8 +121,8 @@ ingress on `host`; a network policy; the three files of `/etc/pi` (Pi Roam's `pi
   open an owner link. A transfer of ownership in Heimdall does not move that; an owner link (`pi-roam login --link` in the pod) is needed
   then.
 - **The invite page.** Pi Roam's own invite page stays reachable. Closing it is left to the ingress controller.
-- **The volume.** Pi Roam refuses to start when the folder its data directory lies in can be changed by other users. The chart mounts the
-  claim through a subPath, so that folder has the volume's own modes; a volume whose root is world-writable may still need `chmod o-w`.
+- **The volume.** Pi Roam refuses to start if other users can write to the parent of its data directory. An init container makes only
+  the guest's volume subdirectory private to user 1000 before Pi Roam starts; it does not change the root of the claim or existing files.
 - **The home folder.** The guest's home is an `emptyDir`: what an agent writes there without a folder of its own is lost when the pod goes.
   The data of Pi Roam itself, and what its sessions keep in their own stores, are on the volume.
 - **The network.** The guest calls Heimdall and Huginn through `baseURL`, as any other program does, and reaches no service directly.

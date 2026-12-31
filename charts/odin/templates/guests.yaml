@@ -71,6 +71,20 @@ spec:
       automountServiceAccountToken: false
       {{- include "odin.pod" $c | nindent 6 }}
       terminationGracePeriodSeconds: 45
+      initContainers:
+        - name: prepare-data
+          image: {{ $g.image }}
+          command: ["/bin/sh", "-ec", "chown 1000:1000 /data && chmod 00700 /data"]
+          resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 32Mi}}
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL], add: [CHOWN, FOWNER]}
+          volumeMounts:
+            - {name: data, mountPath: /data, subPath: pi-roam}
       containers:
         - name: pi-roam
           image: {{ $g.image }}
@@ -86,8 +100,7 @@ spec:
           resources: {{- toYaml $g.resources | nindent 12 }}
           {{- include "odin.container" $c | nindent 10 }}
           volumeMounts:
-            # Through a subPath: the folder the data directory lies in is then one the volume's own modes never make
-            # writable for others, which Pi Roam refuses.
+            # The init container secures this subdirectory without changing the root of the claim.
             - {name: data, mountPath: /data, subPath: pi-roam}
             - {name: policy, mountPath: /etc/pi, readOnly: true}
             - {name: key, mountPath: /run/odin, readOnly: true}
