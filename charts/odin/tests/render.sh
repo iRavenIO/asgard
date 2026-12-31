@@ -12,6 +12,14 @@ helm template north "$chart" -f "$1" $on_disk --set rqlite.backupEvery=24h,rqlit
 helm template north "$chart" -f "$1" --set signInProvidersSecretName=ways,toolClientsSecretName=tools | yq -o=json -I=0 'select(. != null)' > "$T/ways"
 helm template north "$chart" -f "$1" --set 'documents[0].name=example.policy,documents[0].label=Rules,userAttributes[0].name=desk,userAttributes[0].label=Desk,userAttributes[0].type=boolean,appClients[0].id=cli_example_app,appClients[0].name=Example,appClients[0].redirect_uris[0]=org.example.app:/callback,appClients[0].direct_signin=true,appClients[0].own_app=true' | yq -o=json -I=0 'select(. != null)' > "$T/documents"
 helm template north "$chart" -f "$1" --set 'quota.enabled=true,quota.hard.pods=50,quota.limitRange.limits[0].type=Container' | yq -o=json -I=0 'select(. != null)' > "$T/quota"
+# A guest: Pi Roam beside the installation.
+guest="guests.piRoam.enabled=true,guests.piRoam.host=roam.example.org,guests.piRoam.image=registry.example.org/iraven/pi-roam:1.12.0,guests.piRoam.keySecretName=roam-key"
+helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' | yq -o=json -I=0 'select(. != null)' > "$T/guest"
+if helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' --set networkPolicy.enabled=false -s templates/guests.yaml | grep -q 'kind: NetworkPolicy'; then
+  echo "FAILED: the guest has a network policy without network policies"; exit 1
+else
+  echo "ok: without network policies the guest has none"
+fi
 # refused <words> <arguments ...>
 refused() {
   words=$1
@@ -26,6 +34,12 @@ refused 'rqlite.backupAt is the hour of a daily copy' -f "$1" $on_disk --set rql
 refused 'backupAt' -f "$1" $on_disk --set rqlite.backupEvery=24h,rqlite.backupAt=3am
 refused 'such as 1m or 24h' -f "$1" $on_disk --set rqlite.backupEvery=1d
 refused 'documents' -f "$1" --set 'documents[0].name=Policy,documents[0].label=Rules'
+# The guest with one value left out or wrong: the chart says which.
+refused 'guests.piRoam.host is needed' -f "$1" --set "$guest" --set guests.piRoam.host= --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
+refused 'guests.piRoam.host is the installation' -f "$1" --set "$guest" --set guests.piRoam.host=north-entry.odin-north.svc --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
+refused 'guests.piRoam.image is needed' -f "$1" --set "$guest" --set guests.piRoam.image= --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
+refused 'guests.piRoam.keySecretName is needed' -f "$1" --set "$guest" --set guests.piRoam.keySecretName= --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
+refused 'guests.piRoam.models is needed' -f "$1" --set "$guest"
 with_setup() {
   helm template north "$chart" "$@" --set setup.enabled=true,setup.owner.email=a@b.example,setup.secretName=s,setup.keyServiceWarningRead=true \
     --set 'setup.settings.odin\.brand\.name=N,setup.settings.saga\.capture=facts'

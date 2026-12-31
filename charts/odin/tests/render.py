@@ -131,4 +131,41 @@ bounds = lambda docs: {o["kind"]: o["spec"] for o in docs if o["kind"] in ("Reso
 check(bounds(install) == {}, "without a word there is no quota")
 check(bounds(load("quota")) == {"ResourceQuota": {"hard": {"pods": 50}}, "LimitRange": {"limits": [{"type": "Container"}]}}, f"a quota and a limit range as they stand {bounds(load('quota'))}")
 
+# The guest: nothing of it without a word; with it the objects, the three files of /etc/pi, and its client in Heimdall.
+guest = load("guest")
+check(not any("pi-roam" in o["metadata"]["name"] for o in install), "without a word there is no guest")
+kinds = sorted(o["kind"] for o in guest if o["metadata"]["name"].endswith("-pi-roam"))
+check(kinds == ["Deployment", "Ingress", "NetworkPolicy", "PersistentVolumeClaim", "Service"], f"the guest's objects {kinds}")
+policy = next(o for o in guest if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
+files = {name: json.loads(text) for name, text in policy["data"].items()}
+check(sorted(files) == ["models.json", "odin.sign-in.json", "pi.json"], f"the guest's three files {sorted(files)}")
+check(files["pi.json"] == {"plugins": {"sources": ["dir:/opt/odin-sign-in"]}}, f"the guest's pi.json {files['pi.json']}")
+huginn = files["models.json"]["providers"]["huginn"]
+check(huginn["apiKey"] == "!cat /run/odin/key" and huginn["api"] == "openai-completions" and huginn["models"] == [{"id": "claude-sonnet-4-6"}]
+      and "odk_" not in json.dumps(files), f"the models of Huginn, and no secret in the guest's files {huginn}")
+check(files["odin.sign-in.json"] == {"baseURL": "https://north-entry.odin-north.svc:8443", "clientId": "cli_pi_roam", "keyFile": "/run/odin/key",
+                                     "ownerBinding": "heimdall-owner", "roleGroups": True, "refreshMinutes": 5},
+      f"the settings of the plugin {files['odin.sign-in.json']}")
+deployment = next(o for o in guest if o["kind"] == "Deployment" and o["metadata"]["name"].endswith("-pi-roam"))["spec"]
+pod = deployment["template"]["spec"]
+container = pod["containers"][0]
+check(deployment["replicas"] == 1 and deployment["strategy"] == {"type": "Recreate"}, "one copy of the guest, and the old one goes before the new one starts")
+check("odin/small-data" not in json.dumps(deployment["template"]["metadata"]["labels"]), "the guest does not reach rqlite")
+check(container["args"] == ["server", "--dir", "/data/pi", "--host", "0.0.0.0", "--port", "8080", "--public-host", "roam.example.org"],
+      f"the guest's arguments {container['args']}")
+probes = [container[probe]["httpGet"] for probe in ("startupProbe", "readinessProbe", "livenessProbe")]
+check(all(p["path"] == "/" and {"name": "Host", "value": "roam.example.org"} in p["httpHeaders"] for p in probes), "every probe sends the guest's own host")
+mounts = {m["mountPath"]: m for m in container["volumeMounts"]}
+check(sorted(mounts) == ["/data", "/etc/pi", "/home/node", "/run/odin", "/tmp"] and mounts["/data"].get("subPath") == "pi-roam",
+      f"the guest's mounts {container['volumeMounts']}")
+check(pod["securityContext"]["runAsUser"] == 1000 and container["securityContext"]["readOnlyRootFilesystem"] is True,
+      "the guest runs as user 1000 with a read-only root")
+closed = next(o for o in guest if o["kind"] == "NetworkPolicy" and o["metadata"]["name"].endswith("-pi-roam"))
+check(closed["spec"]["podSelector"]["matchLabels"] == deployment["template"]["metadata"]["labels"], "the guest's network policy names the guest's pods")
+clients = [json.loads(o["data"]["clients.json"]) for o in guest if o["kind"] == "ConfigMap" and "clients.json" in o.get("data", {})]
+check(clients == [[{"id": "cli_pi_roam", "name": "Pi Roam", "redirect_uris": ["https://roam.example.org/_pi-roam/sign-in/odin/callback"],
+                    "logout_uris": ["https://roam.example.org/"], "scopes": ["openid", "email", "profile"]}]], f"the guest's client in Heimdall {clients}")
+readers = [o["metadata"]["name"] for o in guest if o["kind"] == "Deployment" and "ODIN_APP_CLIENTS_FILE" in json.dumps(o)]
+check(readers == ["north-heimdall-members"], f"one service reads the guest's client {readers}")
+
 sys.exit(1 if failed else 0)
