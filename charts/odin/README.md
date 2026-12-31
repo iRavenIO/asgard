@@ -126,8 +126,8 @@ ingress on `host`; a network policy; the three files of `/etc/pi` (Pi Roam's `pi
 - **The home folder.** The guest's home is an `emptyDir`: what an agent writes there without a folder of its own is lost when the pod goes.
   The data of Pi Roam itself, and what its sessions keep in their own stores, are on the volume.
 - **The network.** The guest calls Heimdall and Huginn through `baseURL`, as any other program does, and reaches no service directly.
-- **The three files** lie in `/etc/pi`, which Pi Roam reads as the device policy of the machine and wants root's alone. A ConfigMap mounted there
-  is root's; should Pi Roam refuse it, the same three files can be put into the guest's own config folder (`/data/pi`) instead.
+- **The three files** are mounted individually as read-only files in `/etc/pi`. Pi Roam checks their ownership and modes, so the chart
+  does not expose the symlinks from a ConfigMap directory. Policy changes restart the pod.
 - **The image** comes from the repository `odin-pi-roam`: Node 26.15.1, a pinned Pi Roam, and the plugin at `/opt/odin-sign-in`.
   `guests.piRoam.plugin` is the source written into `pi.json`.
 - **A quota.** The guest counts in `quota`: one pod with the requests and limits of `guests.piRoam.resources`, and no second one during a

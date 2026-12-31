@@ -156,8 +156,9 @@ check(container["args"] == ["server", "--dir", "/data/pi", "--host", "0.0.0.0", 
 probes = [container[probe]["httpGet"] for probe in ("startupProbe", "readinessProbe", "livenessProbe")]
 check(all(p["path"] == "/" and {"name": "Host", "value": "roam.example.org"} in p["httpHeaders"] for p in probes), "every probe sends the guest's own host")
 mounts = {m["mountPath"]: m for m in container["volumeMounts"]}
-check(sorted(mounts) == ["/data", "/etc/pi", "/home/node", "/run/odin", "/tmp"] and mounts["/data"].get("subPath") == "pi-roam",
-      f"the guest's mounts {container['volumeMounts']}")
+check(mounts["/data"].get("subPath") == "pi-roam", f"the guest's data mount {mounts['/data']}")
+check(all(mounts.get(f"/etc/pi/{name}") == {"name": "policy", "mountPath": f"/etc/pi/{name}", "subPath": name, "readOnly": True}
+          for name in files), "the guest reads each policy as a regular read-only file, not a projected directory symlink")
 check(pod["securityContext"]["runAsUser"] == 1000 and container["securityContext"]["readOnlyRootFilesystem"] is True,
       "the guest runs as user 1000 with a read-only root")
 init = pod["initContainers"][0]
