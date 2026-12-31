@@ -225,6 +225,40 @@ userAttributes: []
 # Each is a public client: [{id: cli_example_app, name: Example, redirect_uris: ["org.example.app:/callback"]}].
 appClients: []
 
+# Guests of this installation: programs that are not Odin's own and use its doors. Off by default. README, "A guest: Pi Roam".
+guests:
+  piRoam:
+    enabled: false
+    # The address people open Pi Roam at, without https://. Never the installation's own host: the entry keeps / there.
+    host: ""
+    # The image with Pi Roam and the plugin, pinned: name:tag@sha256:...
+    image: ""
+    # The plugin source in the guest's pi.json. The image holds the plugin at /opt/odin-sign-in.
+    plugin: dir:/opt/odin-sign-in
+    # The Secret in this namespace with a Heimdall key in the key `key`: the scopes huginn.call and heimdall.users.read.
+    keySecretName: ""
+    # The public client Heimdall knows the guest by; its redirect address is https://<host>/_pi-roam/sign-in/odin/callback.
+    clientId: cli_pi_roam
+    # heimdall-owner: Heimdall's owner becomes Pi Roam's owner. none: nobody is bound.
+    ownerBinding: heimdall-owner
+    # True: one group per Heimdall role is mirrored beside Heimdall's own groups.
+    roleGroups: true
+    # How often the guest reads Heimdall's users and groups again, in minutes.
+    refreshMinutes: 5
+    # The names Huginn offers (GET /huginn/v1/models), at least one: a compatible endpoint has no catalogue of its own.
+    # [{id: claude-sonnet-4-6, name: "Claude Sonnet 4.6", contextWindow: 200000, maxTokens: 64000, reasoning: true}]
+    models: []
+    volume: {size: 10Gi, className: ""}
+    resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 2Gi}}
+    ingress:
+      enabled: true
+      className: ""
+      tlsSecretName: ""
+      # The ingress must let through long answers, streams, large bodies and the websocket at /chord.
+      annotations: {}
+    # Who may reach the guest: a list of peers of a NetworkPolicy, the ingress controller. Empty: everybody.
+    from: []
+
 logLevel: info
 
 scheduling:

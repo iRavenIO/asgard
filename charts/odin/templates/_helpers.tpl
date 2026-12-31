@@ -143,6 +143,18 @@ helm.sh/hook-delete-policy: before-hook-creation
 {{- if and $v.products.saga.enabled (not (or (hasKey $v.setup.settings "saga.capture") (hasKey $v.lockedSettings "saga.capture"))) }}{{ fail "setup.settings needs saga.capture: facts or content" }}{{ end -}}
 {{- if not $v.stores.traceStore.endpoint }}{{ fail "setup needs stores.traceStore.endpoint" }}{{ end -}}
 {{- end -}}
+{{- if $v.guests.piRoam.enabled -}}
+{{- $g := $v.guests.piRoam -}}
+{{- if not $g.host }}{{ fail "guests.piRoam.host is needed: the address people open Pi Roam at" }}{{ end -}}
+{{- if eq $g.host (trimPrefix "https://" (trimSuffix "/" $v.baseURL) | splitList ":" | first) }}{{ fail "guests.piRoam.host is the installation's own host: the entry keeps / there, so Pi Roam needs a host of its own" }}{{ end -}}
+{{- if not $g.image }}{{ fail "guests.piRoam.image is needed: pin it as name:tag@sha256:..." }}{{ end -}}
+{{- if not $g.plugin }}{{ fail "guests.piRoam.plugin is needed: the plugin source written into the guest's pi.json" }}{{ end -}}
+{{- if not $g.keySecretName }}{{ fail "guests.piRoam.keySecretName is needed: the Secret with the Heimdall key in the key `key`" }}{{ end -}}
+{{- if not (regexMatch "^cli_[a-z0-9_]{1,40}$" $g.clientId) }}{{ fail "guests.piRoam.clientId must be cli_ and 1 to 40 lower-case letters, digits or _" }}{{ end -}}
+{{- if not (has $g.ownerBinding (list "heimdall-owner" "none")) }}{{ fail "guests.piRoam.ownerBinding is heimdall-owner or none" }}{{ end -}}
+{{- if or (lt (int $g.refreshMinutes) 1) (gt (int $g.refreshMinutes) 60) }}{{ fail "guests.piRoam.refreshMinutes is 1 to 60" }}{{ end -}}
+{{- if not $g.models }}{{ fail "guests.piRoam.models is needed: a compatible endpoint has no catalogue of its own, so name the models Huginn offers (GET /huginn/v1/models)" }}{{ end -}}
+{{- end -}}
 {{- end }}
 
 {{/* The paths of each service (openapi.yaml of each product; tests/routes.py compares). The first that fits is taken. */}}

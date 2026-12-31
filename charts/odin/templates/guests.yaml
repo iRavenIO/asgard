@@ -1,0 +1,142 @@
+{{- if .Values.guests.piRoam.enabled }}
+{{- $v := .Values }}
+{{- $g := $v.guests.piRoam }}
+{{- $meta := include "odin.meta" (dict "root" . "component" "pi-roam") }}
+{{- $labels := include "odin.labels" (dict "root" . "component" "pi-roam") }}
+{{- $c := dict "root" . "component" "pi-roam" "user" 1000 }}
+{{- $base := trimSuffix "/" $v.baseURL }}
+{{- /* What Pi Roam reads from /etc/pi: its own pi.json, the models of Huginn, and the settings of the plugin. */ -}}
+{{- $models := list }}
+{{- range $m := $g.models }}
+{{- $one := dict "id" $m.id }}
+{{- with $m.name }}{{ $_ := set $one "name" . }}{{ end }}
+{{- with $m.contextWindow }}{{ $_ := set $one "contextWindow" . }}{{ end }}
+{{- with $m.maxTokens }}{{ $_ := set $one "maxTokens" . }}{{ end }}
+{{- if hasKey $m "reasoning" }}{{ $_ := set $one "reasoning" $m.reasoning }}{{ end }}
+{{- $models = append $models $one }}
+{{- end }}
+{{- $pi := dict "plugins" (dict "sources" (list $g.plugin)) }}
+{{- $huginn := dict "baseUrl" (printf "%s/huginn/v1" $base) "api" "openai-completions" "authHeader" true "apiKey" "!cat /run/odin/key" "models" $models }}
+{{- $modelsFile := dict "providers" (dict "huginn" $huginn) }}
+{{- $odin := dict "baseURL" $base "clientId" $g.clientId "keyFile" "/run/odin/key" "ownerBinding" $g.ownerBinding "roleGroups" $g.roleGroups "refreshMinutes" $g.refreshMinutes }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-pi-roam-policy
+  labels: {{- $meta | nindent 4 }}
+data:
+  pi.json: {{ $pi | toJson | quote }}
+  models.json: {{ $modelsFile | toJson | quote }}
+  odin.sign-in.json: {{ $odin | toJson | quote }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $v.name }}-pi-roam
+  labels: {{- $meta | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ $g.volume.size }}
+  {{- with $g.volume.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $v.name }}-pi-roam
+  labels: {{- $meta | nindent 4 }}
+spec:
+  selector: {{- $labels | nindent 4 }}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $v.name }}-pi-roam
+  labels: {{- $meta | nindent 4 }}
+spec:
+  replicas: 1
+  # One volume, one writer: the old pod goes before the new one starts.
+  strategy: {type: Recreate}
+  selector: {matchLabels: {{ $labels | fromYaml | toJson }}}
+  template:
+    metadata:
+      labels: {{- $labels | nindent 8 }}
+      annotations: {odin/config: {{ printf "%s%s%s%s%s" (toJson $pi) (toJson $modelsFile) (toJson $odin) $g.host $g.image | sha256sum }}}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "odin.pod" $c | nindent 6 }}
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: pi-roam
+          image: {{ $g.image }}
+          args: ["server", "--dir", "/data/pi", "--host", "0.0.0.0", "--port", "8080", "--public-host", {{ $g.host | quote }}]
+          env:
+            - {name: HOME, value: /home/node}
+            - {name: NODE_COMPILE_CACHE, value: /tmp/node-compile-cache}
+          ports: [{name: http, containerPort: 8080}]
+          # Pi Roam answers 403 to a Host it does not know, so every probe sends the guest's own.
+          startupProbe: {httpGet: {path: /, port: http, httpHeaders: [{name: Host, value: {{ $g.host | quote }}}]}, periodSeconds: 5, failureThreshold: 60}
+          readinessProbe: {httpGet: {path: /, port: http, httpHeaders: [{name: Host, value: {{ $g.host | quote }}}]}, periodSeconds: 5, timeoutSeconds: 3, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: /, port: http, httpHeaders: [{name: Host, value: {{ $g.host | quote }}}]}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {{- toYaml $g.resources | nindent 12 }}
+          {{- include "odin.container" $c | nindent 10 }}
+          volumeMounts:
+            # Through a subPath: the folder the data directory lies in is then one the volume's own modes never make
+            # writable for others, which Pi Roam refuses.
+            - {name: data, mountPath: /data, subPath: pi-roam}
+            - {name: policy, mountPath: /etc/pi, readOnly: true}
+            - {name: key, mountPath: /run/odin, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: home, mountPath: /home/node}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: {{ $v.name }}-pi-roam}}
+        - {name: policy, configMap: {name: {{ $v.name }}-pi-roam-policy}}
+        - {name: key, secret: {secretName: {{ $g.keySecretName }}, defaultMode: 288, items: [{key: key, path: key}]}}
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        - {name: home, emptyDir: {sizeLimit: 1Gi}}
+{{- if $g.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $v.name }}-pi-roam
+  labels: {{- $meta | nindent 4 }}
+  {{- with $g.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $g.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $g.host }}]
+      {{- with $g.ingress.tlsSecretName }}
+      secretName: {{ . }}
+      {{- end }}
+  rules:
+    - host: {{ $g.host }}
+      http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: {{ $v.name }}-pi-roam, port: {name: http}}}}]}
+{{- end }}
+{{- if $v.networkPolicy.enabled }}
+---
+# The guest is a pod of this installation: nothing reaches it but what this policy names.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $v.name }}-pi-roam
+  labels: {{- $meta | nindent 4 }}
+spec:
+  podSelector: {matchLabels: {{ $labels | fromYaml | toJson }}}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 8080}]
+      {{- with $g.from }}
+      from: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

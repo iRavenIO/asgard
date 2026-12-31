@@ -83,6 +83,56 @@ appClients:
 - `logout_uris` and `allowed_origins` are for an app in a browser.
 - The service `heimdall-members` says `client.named` in its log, or `client.not_made` with the id.
 
+## A guest: Pi Roam
+
+`guests.piRoam` installs an unmodified [Pi Roam](https://pi.dev/roam) next to this installation, off by default. People sign in with Heimdall,
+its models come from Huginn, and its data lies on a volume of its own. It is a guest: it uses Odin's doors and writes nothing into Odin.
+
+```yaml
+guests:
+  piRoam:
+    enabled: true
+    host: roam.example.org
+    image: registry.example.org/iraven/pi-roam:1.12.0@sha256:...
+    keySecretName: roam-key
+    models: [{id: claude-sonnet-4-6}]
+```
+
+Before the installation:
+
+1. Make the Secret `keySecretName` in the namespace of this release, with a Heimdall key in the key `key`. The key needs the scopes
+   `huginn.call` (the models) and `heimdall.users.read` (the users and the groups). An owner, an admin or a developer makes such a key in
+   the console; the chart never makes one.
+2. Let the address `host` lead to this cluster, with its certificate. It must not be the installation's own host: the entry keeps `/` there.
+3. Name the models Huginn offers (`GET /huginn/v1/models`) in `models`. A compatible endpoint has no catalogue of its own, and an entry
+   without models is refused.
+
+What the chart makes: a volume; one pod, which keeps Pi Roam's data in `/data/pi` and the key of its file vault beside it; a service; an
+ingress on `host`; a network policy; the three files of `/etc/pi` (Pi Roam's `pi.json` with the plugin, `models.json` for Huginn,
+`odin.sign-in.json` for the plugin); and the guest's client in Heimdall (`cli_pi_roam`, whose redirect address is
+`https://<host>/_pi-roam/sign-in/odin/callback`).
+
+- **People.** Every `refreshMinutes` the guest reads Heimdall's users and groups. A person is made for every user, renamed with the user,
+  and removed when the user is deleted in Heimdall, which ends that person's sign-ins and takes what was theirs with them. A suspended
+  user keeps their person and loses every sign-in. Only people of that roster can enter.
+- **Groups.** Heimdall's groups are mirrored, and one group per role (`odin-admin`, `odin-owner`, and so on) is kept beside them. A
+  group in Pi Roam carries no role: its owner grants a role to a mirrored group once, in Pi Roam, and membership follows Odin from then on.
+- **The owner.** With `ownerBinding: heimdall-owner` Heimdall's owner becomes Pi Roam's owner at the first sign-in, and nobody has to
+  open an owner link. A transfer of ownership in Heimdall does not move that; an owner link (`pi-roam login --link` in the pod) is needed
+  then.
+- **The invite page.** Pi Roam's own invite page stays reachable. Closing it is left to the ingress controller.
+- **The volume.** Pi Roam refuses to start when the folder its data directory lies in can be changed by other users. The chart mounts the
+  claim through a subPath, so that folder has the volume's own modes; a volume whose root is world-writable may still need `chmod o-w`.
+- **The home folder.** The guest's home is an `emptyDir`: what an agent writes there without a folder of its own is lost when the pod goes.
+  The data of Pi Roam itself, and what its sessions keep in their own stores, are on the volume.
+- **The network.** The guest calls Heimdall and Huginn through `baseURL`, as any other program does, and reaches no service directly.
+- **The three files** lie in `/etc/pi`, which Pi Roam reads as the device policy of the machine and wants root's alone. A ConfigMap mounted there
+  is root's; should Pi Roam refuse it, the same three files can be put into the guest's own config folder (`/data/pi`) instead.
+- **The image** comes from the repository `odin-pi-roam`: Node 26.15.1, a pinned Pi Roam, and the plugin at `/opt/odin-sign-in`.
+  `guests.piRoam.plugin` is the source written into `pi.json`.
+- **A quota.** The guest counts in `quota`: one pod with the requests and limits of `guests.piRoam.resources`, and no second one during a
+  roll-out.
+
 ## What the images must be
 
 | Image | Runs as user | Writes to |
