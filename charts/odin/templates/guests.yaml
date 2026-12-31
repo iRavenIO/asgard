@@ -102,13 +102,16 @@ spec:
           volumeMounts:
             # The init container secures this subdirectory without changing the root of the claim.
             - {name: data, mountPath: /data, subPath: pi-roam}
-            - {name: policy, mountPath: /etc/pi, readOnly: true}
+            # Kubernetes projects a ConfigMap directory with symlinks. Pi Roam checks modes at the policy path.
+            - {name: policy, mountPath: /etc/pi/pi.json, subPath: pi.json, readOnly: true}
+            - {name: policy, mountPath: /etc/pi/models.json, subPath: models.json, readOnly: true}
+            - {name: policy, mountPath: /etc/pi/odin.sign-in.json, subPath: odin.sign-in.json, readOnly: true}
             - {name: key, mountPath: /run/odin, readOnly: true}
             - {name: tmp, mountPath: /tmp}
             - {name: home, mountPath: /home/node}
       volumes:
         - {name: data, persistentVolumeClaim: {claimName: {{ $v.name }}-pi-roam}}
-        - {name: policy, configMap: {name: {{ $v.name }}-pi-roam-policy}}
+        - {name: policy, configMap: {name: {{ $v.name }}-pi-roam-policy, defaultMode: 292}}
         - {name: key, secret: {secretName: {{ $g.keySecretName }}, defaultMode: 288, items: [{key: key, path: key}]}}
         - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
         - {name: home, emptyDir: {sizeLimit: 1Gi}}
