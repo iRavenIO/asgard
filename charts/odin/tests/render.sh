@@ -15,6 +15,12 @@ helm template north "$chart" -f "$1" --set 'quota.enabled=true,quota.hard.pods=5
 # A guest: Pi Roam beside the installation.
 guest="guests.piRoam.enabled=true,guests.piRoam.host=roam.example.org,guests.piRoam.image=registry.example.org/iraven/pi-roam:1.12.0,guests.piRoam.keySecretName=roam-key"
 helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' | yq -o=json -I=0 'select(. != null)' > "$T/guest"
+helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
+  --set guests.piRoam.sagaKeySecretName=roam-saga-key -s templates/guests.yaml | yq -o=json -I=0 'select(. != null)' > "$T/saga-guest"
+helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
+  --set guests.piRoam.muninn=true,products.muninn.enabled=true | yq -o=json -I=0 'select(. != null)' > "$T/muninn-guest"
+helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
+  --set guests.piRoam.deviceAccess=members -s templates/guests.yaml | yq -o=json -I=0 'select(. != null)' > "$T/members-guest"
 if helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' --set networkPolicy.enabled=false -s templates/guests.yaml | grep -q 'kind: NetworkPolicy'; then
   echo "FAILED: the guest has a network policy without network policies"; exit 1
 else
@@ -40,6 +46,13 @@ refused 'guests.piRoam.host is the installation' -f "$1" --set "$guest" --set gu
 refused 'guests.piRoam.image is needed' -f "$1" --set "$guest" --set guests.piRoam.image= --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
 refused 'guests.piRoam.keySecretName is needed' -f "$1" --set "$guest" --set guests.piRoam.keySecretName= --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
 refused 'guests.piRoam.models is needed' -f "$1" --set "$guest"
+refused 'sagaKeySecretName needs Saga enabled' -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
+  --set guests.piRoam.sagaKeySecretName=roam-saga-key,products.saga.enabled=false
+refused 'guests.piRoam.muninn needs Muninn enabled' -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
+  --set guests.piRoam.muninn=true,products.muninn.enabled=false
+for wrong in everyone Owner '' null; do
+  refused 'deviceAccess' -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' --set "guests.piRoam.deviceAccess=$wrong"
+done
 with_setup() {
   helm template north "$chart" "$@" --set setup.enabled=true,setup.owner.email=a@b.example,setup.secretName=s,setup.keyServiceWarningRead=true \
     --set 'setup.settings.odin\.brand\.name=N,setup.settings.saga\.capture=facts'

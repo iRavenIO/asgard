@@ -107,10 +107,10 @@ Before the installation:
 3. Name the models Huginn offers (`GET /huginn/v1/models`) in `models`. A compatible endpoint has no catalogue of its own, and an entry
    without models is refused.
 
-What the chart makes: a volume; one pod, which keeps Pi Roam's data in `/data/pi` and the key of its file vault beside it; a service; an
-ingress on `host`; a network policy; the three files of `/etc/pi` (Pi Roam's `pi.json` with the plugin, `models.json` for Huginn,
-`odin.sign-in.json` for the plugin); and the guest's client in Heimdall (`cli_pi_roam`, whose redirect address is
-`https://<host>/_pi-roam/sign-in/odin/callback`).
+What the chart makes: a volume; one pod, which keeps Pi Roam's data in `/data/pi` and the key of its file vault beside it, with a sidecar
+that holds the keys of the installation; a service; an ingress on `host`; a network policy; the three files of `/etc/pi` (Pi Roam's
+`pi.json` with the plugin, `models.json` for Huginn, `odin.sign-in.json` for the plugin); and the guest's client in Heimdall
+(`cli_pi_roam`, whose redirect address is `https://<host>/_pi-roam/sign-in/odin/callback`).
 
 - **People.** Every `refreshMinutes` the guest reads Heimdall's users and groups. A person is made for every user, renamed with the user,
   and removed when the user is deleted in Heimdall, which ends that person's sign-ins and takes what was theirs with them. A suspended
@@ -122,16 +122,38 @@ ingress on `host`; a network policy; the three files of `/etc/pi` (Pi Roam's `pi
   then.
 - **The invite page.** Pi Roam's own invite page stays reachable. Closing it is left to the ingress controller.
 - **The volume.** Pi Roam refuses to start if other users can write to the parent of its data directory. An init container makes only
-  the guest's volume subdirectory private to user 1000 before Pi Roam starts; it does not change the root of the claim or existing files.
+  the two folders of the guest on its volume, `pi-roam` and `pi-roam-uploads` (files attached to messages), private to user 1000 before
+  Pi Roam starts; it does not change the root of the claim or existing files. **Nothing copies this volume**: the copies of this chart
+  hold the small data only. To copy it, scale the guest to 0 first, and take both folders with their owners and modes.
 - **The home folder.** The guest's home is an `emptyDir`: what an agent writes there without a folder of its own is lost when the pod goes.
-  The data of Pi Roam itself, and what its sessions keep in their own stores, are on the volume.
-- **The network.** The guest calls Heimdall and Huginn through `baseURL`, as any other program does, and reaches no service directly.
+  The data of Pi Roam itself, what its sessions keep in their own stores and the files attached to messages are on the volume.
+- **The keys.** The Secrets `keySecretName` and `sagaKeySecretName` are mounted only in the sidecar `key-proxy` (nginx, `images.entry`),
+  which has another user and listens on loopback. It adds the key to these requests, replaces any authorization that came with them, and refuses every other:
+  `POST /huginn/v1/chat/completions`, `GET /heimdall/v1/users` with `limit` and `cursor`, `GET /heimdall/v1/groups` and, with Saga,
+  `POST /saga/v1/spans`. Agents can still send these requests: they can call every model the key may call, read the list of users and
+  groups, and write spans. Give the keys no more scopes than named here, and bound the model calls with a ceiling in Huginn. A key
+  replaced in its Secret is taken without a restart.
+- **The guest's own machine.** `guests.piRoam.deviceAccess` says who may use it: files, attachments, terminals, and the commands of agents.
+  With `owner`, the default, only Pi Roam's owner does, and everybody else chats with the models without them. **`members` gives it to
+  everyone Pi Roam's roles give it to. Each of them can then read the server's files, its vault key and database among them, and the
+  attachments of all other users**, because everything there runs as one user in one file system. Do not set it for people who may not see
+  each other's files until Pi Roam keeps each user's storage apart. Only these values change it, no page and no role in Pi Roam.
+- **The network.** The guest calls Heimdall, Huginn and Saga through `baseURL`, as any other program does, and reaches no service directly.
+  It needs a certificate there from a public authority: `caConfigMapName` is not given to the guest.
 - **The three files** are mounted individually as read-only files in `/etc/pi`. Pi Roam checks their ownership and modes, so the chart
   does not expose the symlinks from a ConfigMap directory. Policy changes restart the pod.
 - **The image** comes from the repository `odin-pi-roam`: Node 26.15.1, a pinned Pi Roam, and the plugin at `/opt/odin-sign-in`.
-  `guests.piRoam.plugin` is the source written into `pi.json`.
-- **A quota.** The guest counts in `quota`: one pod with the requests and limits of `guests.piRoam.resources`, and no second one during a
-  roll-out.
+  `guests.piRoam.plugin` is the source written into `pi.json`. The plugin must know the settings `serviceURL` and `deviceAccess`,
+  which it does from `odin-pi-roam` 0.2.0 on, so change the chart and the image together.
+- **Saga traces.** With Saga enabled, set `guests.piRoam.sagaKeySecretName` to a separate Secret whose `key` holds an installation key
+  scoped only to `saga.ingest`. Use a guest image with the Saga exporter. Completed runs report linked turns, model requests and tool
+  calls with timing and status only, not conversation or tool contents. The exporter is off if the Secret is not configured.
+- **Muninn.** With `guests.piRoam.muninn: true`, off by default, a person can let the agents of a private session of theirs search their own
+  Muninn. It needs `products.muninn`, and gives the guest's client the scope `muninn.user`. A client is made once: where the guest is installed
+  already, add `muninn.user` to `cli_pi_roam` in the console. People's tokens lie in Pi Roam's vault, whose key is on the guest's volume, and
+  the sidecar does not protect them. Leave it off with `deviceAccess: members`.
+- **A quota.** The guest counts in `quota`: one pod with the requests and limits of `guests.piRoam.resources`, and 10m CPU, 32Mi and a limit
+  of 128Mi for the sidecar. There is no second one during a roll-out.
 
 ## What the images must be
 
@@ -139,7 +161,7 @@ ingress on `host`; a network policy; the three files of `/etc/pi` (Pi Roam's `pi
 |---|---|---|
 | `odin-heimdall`, `odin-odin`, `odin-huginn`, `odin-saga`, `odin-muninn` | 65532 | the folders the chart mounts: `/tmp` of the upgrade jobs, the work folder of Muninn |
 | `odin-console`, `odin-draupnir` | 65532 | mounted folders only |
-| `images.entry` (nginx, unprivileged) | 101 | `/tmp` |
+| `images.entry` (nginx, unprivileged; also the sidecar of the guest) | 101 | `/tmp` |
 | `images.rqlite`, `images.curl` | 1000 | mounted folders only |
 
 The root of every container is read-only. Each image of a product is Apache-2.0: it carries `/LICENSE` and the label

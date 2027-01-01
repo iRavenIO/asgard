@@ -152,6 +152,7 @@ helm.sh/hook-delete-policy: before-hook-creation
 {{- if not $g.keySecretName }}{{ fail "guests.piRoam.keySecretName is needed: the Secret with the Heimdall key in the key `key`" }}{{ end -}}
 {{- if not (regexMatch "^cli_[a-z0-9_]{1,40}$" $g.clientId) }}{{ fail "guests.piRoam.clientId must be cli_ and 1 to 40 lower-case letters, digits or _" }}{{ end -}}
 {{- if not (has $g.ownerBinding (list "heimdall-owner" "none")) }}{{ fail "guests.piRoam.ownerBinding is heimdall-owner or none" }}{{ end -}}
+{{- if not (has $g.deviceAccess (list "owner" "members")) }}{{ fail "guests.piRoam.deviceAccess is owner or members" }}{{ end -}}
 {{- if or (lt (int $g.refreshMinutes) 1) (gt (int $g.refreshMinutes) 60) }}{{ fail "guests.piRoam.refreshMinutes is 1 to 60" }}{{ end -}}
 {{- if not $g.models }}{{ fail "guests.piRoam.models is needed: a compatible endpoint has no catalogue of its own, so name the models Huginn offers (GET /huginn/v1/models)" }}{{ end -}}
 {{- end -}}

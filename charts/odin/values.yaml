@@ -237,6 +237,13 @@ guests:
     plugin: dir:/opt/odin-sign-in
     # The Secret in this namespace with a Heimdall key in the key `key`: the scopes huginn.call and heimdall.users.read.
     keySecretName: ""
+    # Optional separate Secret with a key limited to saga.ingest, stored as `key`. Without it the guest does not export traces.
+    sagaKeySecretName: ""
+    # True: a person may let the agents of a private session search that person's Muninn. Needs products.muninn. README says what to know first.
+    muninn: false
+    # Who may use the guest's own machine: files, terminals and the commands of agents. owner: Pi Roam's owner alone. members: everyone
+    # Pi Roam's roles give it to. They then reach the server's files and other people's attachments. README says more.
+    deviceAccess: owner
     # The public client Heimdall knows the guest by; its redirect address is https://<host>/_pi-roam/sign-in/odin/callback.
     clientId: cli_pi_roam
     # heimdall-owner: Heimdall's owner becomes Pi Roam's owner. none: nobody is bound.
