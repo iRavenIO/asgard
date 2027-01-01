@@ -144,7 +144,8 @@ that holds the keys of the installation; a service; an ingress on `host`; a netw
 - **The three files** are mounted individually as read-only files in `/etc/pi`. Pi Roam checks their ownership and modes, so the chart
   does not expose the symlinks from a ConfigMap directory. Policy changes restart the pod.
 - **The image** comes from the repository `odin-pi-roam`: Node 26.15.1, a pinned Pi Roam, and the plugin at `/opt/odin-sign-in`.
-  `guests.piRoam.plugin` is the source written into `pi.json`. The plugin must know the settings `serviceURL` and `deviceAccess`: an
+  `guests.piRoam.plugin` is the source written into `pi.json`, and `guests.piRoam.plugins` a list of more sources after it, empty at
+  first. Every one is trusted server code of the guest, and a person there cannot switch it off. The sign-in plugin must know the settings `serviceURL` and `deviceAccess`: an
   image before `odin-pi-roam` 0.2.0, which wants `keyFile`, does not sign anybody in with this chart, so change the chart and the image
   together.
 - **Saga traces.** With Saga enabled, set `guests.piRoam.sagaKeySecretName` to a separate Secret whose `key` holds an installation key

@@ -91,7 +91,7 @@ http {
 {{- if hasKey $m "reasoning" }}{{ $_ := set $one "reasoning" $m.reasoning }}{{ end }}
 {{- $models = append $models $one }}
 {{- end }}
-{{- $pi := dict "plugins" (dict "sources" (list $g.plugin)) }}
+{{- $pi := dict "plugins" (dict "sources" (concat (list $g.plugin) $g.plugins)) }}
 {{- /* The container beside Pi Roam that adds the keys. Pi Roam wants a key for a provider and takes none written out here, so it gets a word that is none. */ -}}
 {{- $proxy := "http://127.0.0.1:8181" }}
 {{- $huginn := dict "baseUrl" (printf "%s/huginn/v1" $proxy) "api" "openai-completions" "apiKey" "!echo none" "models" $models }}

@@ -20,7 +20,7 @@ helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[
 helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
   --set guests.piRoam.muninn=true,products.muninn.enabled=true | yq -o=json -I=0 'select(. != null)' > "$T/muninn-guest"
 helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
-  --set guests.piRoam.deviceAccess=members -s templates/guests.yaml | yq -o=json -I=0 'select(. != null)' > "$T/members-guest"
+  --set guests.piRoam.deviceAccess=members,guests.piRoam.plugins='{dir:/opt/one,dir:/opt/two}' -s templates/guests.yaml | yq -o=json -I=0 'select(. != null)' > "$T/members-guest"
 if helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' --set networkPolicy.enabled=false -s templates/guests.yaml | grep -q 'kind: NetworkPolicy'; then
   echo "FAILED: the guest has a network policy without network policies"; exit 1
 else
@@ -41,6 +41,7 @@ refused 'backupAt' -f "$1" $on_disk --set rqlite.backupEvery=24h,rqlite.backupAt
 refused 'such as 1m or 24h' -f "$1" $on_disk --set rqlite.backupEvery=1d
 refused 'documents' -f "$1" --set 'documents[0].name=Policy,documents[0].label=Rules'
 # The guest with one value left out or wrong: the chart says which.
+refused 'plugins' -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' --set 'guests.piRoam.plugins[0]=7'
 refused 'guests.piRoam.host is needed' -f "$1" --set "$guest" --set guests.piRoam.host= --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
 refused 'guests.piRoam.host is the installation' -f "$1" --set "$guest" --set guests.piRoam.host=north-entry.odin-north.svc --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'
 refused 'guests.piRoam.image is needed' -f "$1" --set "$guest" --set guests.piRoam.image= --set 'guests.piRoam.models[0].id=claude-sonnet-4-6'

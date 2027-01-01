@@ -235,6 +235,9 @@ guests:
     image: ""
     # The plugin source in the guest's pi.json. The image holds the plugin at /opt/odin-sign-in.
     plugin: dir:/opt/odin-sign-in
+    # More plugin sources for the same file, such as dir:/opt/odin-desktop: folders of the image, or what Pi Roam fetches at its
+    # start. Each is trusted server code: it can read everything of the guest. The README of odin-pi-roam lists those in its image.
+    plugins: []
     # The Secret in this namespace with a Heimdall key in the key `key`: the scopes huginn.call and heimdall.users.read.
     keySecretName: ""
     # Optional separate Secret with a key limited to saga.ingest, stored as `key`. Without it the guest does not export traces.
