@@ -53,7 +53,7 @@ securityContext:
 {{- end }}
 
 {{/* What the streams of one installation reserve: RoomNeeded and the size "small" of odin/pkg/queue. */}}
-{{- define "stores.queueRoom" -}}{{ ternary 1695547392 6779043840 (eq .Values.nats.roomOfEach "small") }}{{- end }}
+{{- define "stores.queueRoom" -}}{{ ternary 1712324608 6846152704 (eq .Values.nats.roomOfEach "small") }}{{- end }}
 
 {{- define "stores.claim" -}}
 volumeClaimTemplates:

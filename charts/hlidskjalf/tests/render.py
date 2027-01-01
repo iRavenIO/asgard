@@ -209,7 +209,7 @@ made = [json.loads(d) for d in child(x["hlidskjalf-stores"])[0]]
 copy_job = next(json.dumps(d) for d in made if d["kind"] == "CronJob" and "key-service" in d["metadata"]["name"])
 check("without RustFS nothing of it is made", not [d["metadata"]["name"] for d in made if d["metadata"]["name"].startswith("stores-object-store")])
 check("the key service is copied to the store of your own", '"https://s3.example"' in copy_job and '"own-keys"' in copy_job and '"eu-1"' in copy_job, copy_job)
-check("the small queue reaches the programs and the server", given(x["odin-north"])["stores"]["queue"].get("size") == "small" and "max_file: 1695547392" in json.dumps(made))
+check("the small queue reaches the programs and the server", given(x["odin-north"])["stores"]["queue"].get("size") == "small" and "max_file: 1712324608" in json.dumps(made))
 v["stores"]["nats"]["storage"] = "1Gi"
 refused("a small queue still too small", v, "stores.nats.storage")
 

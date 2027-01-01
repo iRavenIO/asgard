@@ -70,7 +70,7 @@
 {{- if and (dig "objectStore" "ingress" "enabled" false $s) (not (dig "objectStore" "ingress" "host" "" $s)) }}{{ fail "stores.objectStore.ingress is on, so its host is needed" }}{{ end -}}
 {{- $size := dig "nats" "storage" "50Gi" $s -}}
 {{- if and (dig "nats" "enabled" true $s) (hasSuffix "Gi" $size) -}}
-{{- $needed := mul (len .Values.installations) (ternary 1695547392 6779043840 (eq (dig "nats" "roomOfEach" "full" $s) "small")) -}}
+{{- $needed := mul (len .Values.installations) (ternary 1712324608 6846152704 (eq (dig "nats" "roomOfEach" "full" $s) "small")) -}}
 {{- if gt (mul $needed 10) (mul (trimSuffix "Gi" $size | int64) 1073741824 9) }}{{ fail (printf "stores.nats.storage: %d installations need %d bytes in each node, and the queue may use nine tenths of %s" (len .Values.installations) $needed $size) }}{{ end -}}
 {{- end -}}
 {{- end }}
