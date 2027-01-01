@@ -204,6 +204,7 @@ check(clients == [[{"id": "cli_pi_roam", "name": "Pi Roam", "redirect_uris": ["h
                     "logout_uris": ["https://roam.example.org/"], "scopes": ["openid", "email", "profile"]}]], f"the guest's client in Heimdall {clients}")
 members_policy = next(o["data"] for o in load("members-guest") if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
 check(json.loads(members_policy["odin.sign-in.json"]) == {**files["odin.sign-in.json"], "deviceAccess": "members"}, "the guest's own machine is the owner's alone, and the members' only when asked")
+check(json.loads(members_policy["pi.json"]) == {"plugins": {"sources": ["dir:/opt/odin-sign-in", "dir:/opt/one", "dir:/opt/two"]}}, "more plugins come after the sign-in")
 muninn = load("muninn-guest")
 muninn_policy = next(o["data"] for o in muninn if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
 check(json.loads(muninn_policy["odin.sign-in.json"]) == {**files["odin.sign-in.json"], "muninn": True}, "Muninn opt-in only turns Muninn on in the guest's configuration")
