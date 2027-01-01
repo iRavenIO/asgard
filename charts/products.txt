@@ -1,5 +1,5 @@
 # The commit of each product that the required check compares the charts with. When to move them: "Test" in the README.
-odin 1292161afbccd108f7168bc3f6add2169d60078a
+odin 5ca2887f6a5970d8bcfda76b3332a00b04fe69ea
 heimdall c944a14c3d56ee6891e0e2993430925ea365a261
 huginn bffc5268d33760e3a90a34c13a31dcb5f8ae3f9a
 saga 0266b43766a7db7bed923266722b39e68f0a96c3

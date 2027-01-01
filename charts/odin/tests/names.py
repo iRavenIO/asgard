@@ -1,5 +1,5 @@
-"""The charts refuse the names of installations that the program refuses: odin/pkg/instance/instance.go. A name that only the
-program refuses gives an installation that never comes up. Needs helm, and the repository odin beside this one or in ODIN_REPO.
+"""The charts refuse the names of installations that the program refuses: pkg/instance/instance.go and pkg/product/product.go of odin.
+A name that only the program refuses gives an installation that never comes up. Needs helm, and the repository odin beside this one or in ODIN_REPO.
   tests/names.py"""
 import concurrent.futures, json, os, pathlib, re, subprocess, sys
 
@@ -30,6 +30,10 @@ if not source.exists():
     sys.exit(f"NOT RUN: there is no {source}; ODIN_REPO names the repository odin")
 block = re.search(r"^var reserved = map\[string\]string\{\n(.*?)^\}", source.read_text(), re.S | re.M)
 reserved = re.findall(r'^\t"([^"]+)":', block[1], re.M) if block else []
+# The products are in a table of their own. A front end keeps nothing in a store, so its name is free.
+products = re.findall(r'^\t\{Name: "([^"]+)"(.*)', (source.parent.parent / "product/product.go").read_text(), re.M)
+check("the table of the products is read", len(products) > 5, products)
+reserved += [name for name, rest in products if "Front: true" not in rest]
 # The others have a form that no name has. dev is the development stack, which no chart installs.
 wanted = {"dev"} | {n for n in reserved if re.fullmatch("[a-z][a-z0-9]{0,15}", n)}
 check("the list of the program is read", len(wanted) > 10 and {"odin", "root"} <= wanted, wanted)

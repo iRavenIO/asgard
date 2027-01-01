@@ -31,7 +31,8 @@
           "muninn",
           "brokkr",
           "forseti",
-          "vor"
+          "vor",
+          "sleipnir"
         ]
       }
     },
@@ -1801,7 +1802,8 @@
                   "muninn",
                   "brokkr",
                   "forseti",
-                  "vor"
+                  "vor",
+                  "sleipnir"
                 ]
               }
             }
