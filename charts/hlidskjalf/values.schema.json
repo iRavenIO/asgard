@@ -1632,6 +1632,14 @@
          "type": "string",
          "minLength": 1
         },
+        "plugins": {
+         "type": "array",
+         "uniqueItems": true,
+         "items": {
+          "type": "string",
+          "minLength": 1
+         }
+        },
         "keySecretName": {
          "anyOf": [
           {
@@ -3203,6 +3211,14 @@
            "plugin": {
             "type": "string",
             "minLength": 1
+           },
+           "plugins": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+             "type": "string",
+             "minLength": 1
+            }
            },
            "keySecretName": {
             "anyOf": [
