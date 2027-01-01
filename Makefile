@@ -11,6 +11,7 @@ test:
 	python3 charts/odin/tests/names.py
 	python3 charts/odin/tests/routes.py
 	charts/odin/tests/entry.sh charts/odin/installations/north.yaml
+	charts/odin/tests/guest-proxy.sh $(VALUES)
 	charts/hlidskjalf/tests/render.sh
 	charts/stores/tests/grafana-lock.sh
 	charts/proof/check.sh

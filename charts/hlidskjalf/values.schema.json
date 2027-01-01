@@ -1594,6 +1594,191 @@
       }
      }
     },
+    "guests": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "piRoam": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "enabled": {
+         "type": "boolean"
+        },
+        "host": {
+         "anyOf": [
+          {
+           "const": ""
+          },
+          {
+           "type": "string",
+           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+           "maxLength": 253
+          }
+         ]
+        },
+        "image": {
+         "anyOf": [
+          {
+           "const": ""
+          },
+          {
+           "type": "string",
+           "pattern": "^[^ ]+[:@][^ /]+$"
+          }
+         ]
+        },
+        "plugin": {
+         "type": "string",
+         "minLength": 1
+        },
+        "keySecretName": {
+         "anyOf": [
+          {
+           "const": ""
+          },
+          {
+           "type": "string",
+           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+           "maxLength": 253
+          }
+         ]
+        },
+        "sagaKeySecretName": {
+         "anyOf": [
+          {
+           "const": ""
+          },
+          {
+           "type": "string",
+           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+           "maxLength": 253
+          }
+         ]
+        },
+        "muninn": {
+         "type": "boolean"
+        },
+        "deviceAccess": {
+         "enum": [
+          "owner",
+          "members"
+         ]
+        },
+        "clientId": {
+         "type": "string",
+         "pattern": "^cli_[a-z0-9_]{1,40}$"
+        },
+        "ownerBinding": {
+         "enum": [
+          "heimdall-owner",
+          "none"
+         ]
+        },
+        "roleGroups": {
+         "type": "boolean"
+        },
+        "refreshMinutes": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 60
+        },
+        "models": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+           "id": {
+            "type": "string",
+            "minLength": 1
+           },
+           "name": {
+            "type": "string",
+            "minLength": 1
+           },
+           "contextWindow": {
+            "type": "integer",
+            "minimum": 1
+           },
+           "maxTokens": {
+            "type": "integer",
+            "minimum": 1
+           },
+           "reasoning": {
+            "type": "boolean"
+           }
+          }
+         }
+        },
+        "volume": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "size": {
+           "type": "string",
+           "pattern": "^([1-9][0-9]*(Ki|Mi|Gi|Ti|Pi|Ei))?$"
+          },
+          "className": {
+           "type": "string"
+          }
+         }
+        },
+        "resources": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "requests": {
+           "type": "object",
+           "additionalProperties": {
+            "type": [
+             "string",
+             "integer"
+            ]
+           }
+          },
+          "limits": {
+           "type": "object",
+           "additionalProperties": {
+            "type": [
+             "string",
+             "integer"
+            ]
+           }
+          }
+         }
+        },
+        "ingress": {
+         "type": "object",
+         "additionalProperties": false,
+         "properties": {
+          "enabled": {
+           "type": "boolean"
+          },
+          "className": {
+           "type": "string"
+          },
+          "tlsSecretName": {
+           "type": "string"
+          },
+          "annotations": {
+           "type": "object",
+           "additionalProperties": {
+            "type": "string"
+           }
+          }
+         }
+        },
+        "from": {
+         "type": "array",
+         "items": {
+          "type": "object"
+         }
+        }
+       }
+      }
+     }
+    },
     "signInProvidersSecretName": {
      "anyOf": [
       {
@@ -2975,6 +3160,191 @@
            },
            "items": {
             "type": "string"
+           }
+          }
+         }
+        }
+       },
+       "guests": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "piRoam": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+           "enabled": {
+            "type": "boolean"
+           },
+           "host": {
+            "anyOf": [
+             {
+              "const": ""
+             },
+             {
+              "type": "string",
+              "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+              "maxLength": 253
+             }
+            ]
+           },
+           "image": {
+            "anyOf": [
+             {
+              "const": ""
+             },
+             {
+              "type": "string",
+              "pattern": "^[^ ]+[:@][^ /]+$"
+             }
+            ]
+           },
+           "plugin": {
+            "type": "string",
+            "minLength": 1
+           },
+           "keySecretName": {
+            "anyOf": [
+             {
+              "const": ""
+             },
+             {
+              "type": "string",
+              "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+              "maxLength": 253
+             }
+            ]
+           },
+           "sagaKeySecretName": {
+            "anyOf": [
+             {
+              "const": ""
+             },
+             {
+              "type": "string",
+              "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
+              "maxLength": 253
+             }
+            ]
+           },
+           "muninn": {
+            "type": "boolean"
+           },
+           "deviceAccess": {
+            "enum": [
+             "owner",
+             "members"
+            ]
+           },
+           "clientId": {
+            "type": "string",
+            "pattern": "^cli_[a-z0-9_]{1,40}$"
+           },
+           "ownerBinding": {
+            "enum": [
+             "heimdall-owner",
+             "none"
+            ]
+           },
+           "roleGroups": {
+            "type": "boolean"
+           },
+           "refreshMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+           },
+           "models": {
+            "type": "array",
+            "items": {
+             "type": "object",
+             "additionalProperties": false,
+             "properties": {
+              "id": {
+               "type": "string",
+               "minLength": 1
+              },
+              "name": {
+               "type": "string",
+               "minLength": 1
+              },
+              "contextWindow": {
+               "type": "integer",
+               "minimum": 1
+              },
+              "maxTokens": {
+               "type": "integer",
+               "minimum": 1
+              },
+              "reasoning": {
+               "type": "boolean"
+              }
+             }
+            }
+           },
+           "volume": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+             "size": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]*(Ki|Mi|Gi|Ti|Pi|Ei))?$"
+             },
+             "className": {
+              "type": "string"
+             }
+            }
+           },
+           "resources": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+             "requests": {
+              "type": "object",
+              "additionalProperties": {
+               "type": [
+                "string",
+                "integer"
+               ]
+              }
+             },
+             "limits": {
+              "type": "object",
+              "additionalProperties": {
+               "type": [
+                "string",
+                "integer"
+               ]
+              }
+             }
+            }
+           },
+           "ingress": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+             "enabled": {
+              "type": "boolean"
+             },
+             "className": {
+              "type": "string"
+             },
+             "tlsSecretName": {
+              "type": "string"
+             },
+             "annotations": {
+              "type": "object",
+              "additionalProperties": {
+               "type": "string"
+              }
+             }
+            }
+           },
+           "from": {
+            "type": "array",
+            "items": {
+             "type": "object"
+            }
            }
           }
          }

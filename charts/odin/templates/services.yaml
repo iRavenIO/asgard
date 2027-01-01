@@ -6,7 +6,9 @@
 {{- $clients := $v.appClients }}
 {{- if $v.guests.piRoam.enabled }}
 {{- $guest := $v.guests.piRoam }}
-{{- $clients = append $clients (dict "id" $guest.clientId "name" "Pi Roam" "redirect_uris" (list (printf "https://%s/_pi-roam/sign-in/odin/callback" $guest.host)) "logout_uris" (list (printf "https://%s/" $guest.host)) "scopes" (list "openid" "email" "profile")) }}
+{{- $scopes := list "openid" "email" "profile" }}
+{{- if $guest.muninn }}{{ $scopes = append $scopes "muninn.user" }}{{ end }}
+{{- $clients = append $clients (dict "id" $guest.clientId "name" "Pi Roam" "redirect_uris" (list (printf "https://%s/_pi-roam/sign-in/odin/callback" $guest.host)) "logout_uris" (list (printf "https://%s/" $guest.host)) "scopes" $scopes) }}
 {{- end }}
 {{- range $product := $on }}
 {{- $p := index $v.products $product }}

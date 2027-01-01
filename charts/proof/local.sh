@@ -1,7 +1,9 @@
 #!/bin/sh
 # The first proof, on a cluster of this computer: installation, upgrade, rollback and a full stop of rqlite, and the cluster
 # is removed at the end.
-#   REGISTRY=localhost/iraven [RELEASE=0.5.2] [NEXT=0.6.0] [DISK=yes] [QUEUE=small] [ENGINE=docker] [KEEP=yes] proof/local.sh
+#   REGISTRY=localhost/iraven [RELEASE=0.5.2] [NEXT=0.6.0] [DISK=yes] [QUEUE=small] [GUEST=<image>] [VALUES=<file>] [ENGINE=docker] [KEEP=yes] proof/local.sh
+# GUEST is an image of Pi Roam with its plugin: instead of the steps after the installation, guest.sh proves that guest. VALUES are
+# more values of charts/odin, such as an image under another name.
 # With DISK one node of rqlite keeps the data on a volume and makes one copy a day. QUEUE=small needs programs of 0.5.1 or later.
 # The images of the products, rqlite, curl, nginx and the stores must be on this computer already, in $ENGINE: none is built
 # or pulled here. kind pulls its own node image if it is not here yet. With NEXT the upgrade goes to that release and both
@@ -36,6 +38,8 @@ if [ "${DISK:-}" = yes ]; then nodes=0 more="$more --set rqlite.nodes=1,rqlite.s
 # A quota, counted for this installation as charts/odin/README.md counts: the roll-outs and the jobs of the proof fit in it.
 if [ "${DISK:-}" = yes ]; then more="$more --set-json=quota={\"enabled\":true,\"hard\":{\"requests.cpu\":\"365m\",\"requests.memory\":\"912Mi\",\"limits.memory\":\"4320Mi\"}}"; fi
 if [ "${QUEUE:-}" = small ]; then more="$more --set stores.queue.size=small" stores="--set nats.roomOfEach=small,nats.storage=2Gi"; fi
+if [ -n "${GUEST:-}" ]; then nodes=0 more="$more -f $charts/proof/guest.yaml"; fi
+if [ -n "${VALUES:-}" ]; then more="$more -f $VALUES"; fi
 odin() { echo "$charts/odin -n odin-north -f $charts/proof/local-north.yaml --set images.registry=$REGISTRY $more"; }
 {
   # shellcheck disable=SC2086 # empty or two words
@@ -44,6 +48,7 @@ odin() { echo "$charts/odin -n odin-north -f $charts/proof/local-north.yaml --se
   helm template north $(odin)
   # shellcheck disable=SC2046
   if [ -n "${NEXT:-}" ]; then helm template north $(odin) --set release="$NEXT" --is-upgrade; fi
+  if [ -n "${GUEST:-}" ]; then echo "image: $GUEST"; fi
 } | sed -n 's/^ *image: *"\{0,1\}\([^" ]*\)"\{0,1\}$/\1/p' | sort -u > "$T/images"
 missing=
 while read -r image; do "$ENGINE" image inspect "$image" > /dev/null 2>&1 || missing="$missing $image"; done < "$T/images"
@@ -60,10 +65,21 @@ end() {
   trap - EXIT
   [ -z "$forward" ] || kill "$forward" 2> /dev/null || true
   # The keys made here go however the script ends.
-  rm -rf "$T/certs" "$T/image.tar" "$T/backup.sqlite"
+  rm -rf "$T/certs" "$T/image.tar" "$T/backup.sqlite" "$T/pi-roam.tar"
   if [ "$status" != 0 ]; then
     k get pods,jobs -A > "$T/state" 2>&1 || true
     for pod in $nodes; do k -n odin-north logs "north-rqlite-$pod" -c keeper > "$T/keeper$pod.log" 2>&1 || true; done
+    if [ -n "${GUEST:-}" ]; then
+      # Anything as long as a key goes: Pi Roam prints an owner link at its start.
+      {
+        k get events -A --sort-by=.lastTimestamp | tail -n 60
+        k -n odin-north describe pods -l app.kubernetes.io/name=pi-roam
+        for pod in $(k get pods -A -o 'jsonpath={range .items[?(@.status.phase!="Succeeded")]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' | grep '^odin-'); do
+          echo "== $pod"
+          k -n "${pod%%/*}" logs "${pod#*/}" --all-containers --tail=40
+        done
+      } 2>&1 | sed -E 's/[A-Za-z0-9_-]{32,}/<long word>/g' > "$T/guest.log" || true
+    fi
     echo "local: it failed; what was there is in $T" >&2
   fi
   if [ "${KEEP:-}" = yes ]; then
@@ -78,16 +94,28 @@ trap end EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 say "the cluster"
-kind create cluster --name "$CLUSTER" --wait 3m
+# On a busy computer the API server needs more than the minute that kubeadm gives it.
+kind create cluster --name "$CLUSTER" --wait 10m --config - <<END
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+kubeadmConfigPatches:
+  - |
+    kind: InitConfiguration
+    timeouts: {controlPlaneComponentHealthCheck: 10m, kubernetesAPICall: 10m}
+END
 [ "$(kubectl config current-context)" = "$CONTEXT" ] || stop "the new cluster is not the current context"
 # Docker keeps the list of all platforms of an image and the layers of this one, and kind cannot load such a file.
 platform=
 [ "$ENGINE" != docker ] || platform=--platform=$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')
-while read -r image; do
+load() {
   # shellcheck disable=SC2086 # empty or one option
-  "$ENGINE" save $platform -o "$T/image.tar" "$image"
+  "$ENGINE" save $platform -o "$T/image.tar" "$1"
   kind load image-archive "$T/image.tar" --name "$CLUSTER"
   rm -f "$T/image.tar"
+}
+while read -r image; do
+  # The guest goes there with the authority of the proof in it: guest.sh.
+  if [ "$image" != "${GUEST:-}" ]; then load "$image"; fi
 done < "$T/images"
 
 say "secrets, made now and given on standard input"
@@ -117,8 +145,9 @@ queue-password=$q
 trace-store-password=$t
 object-store-secret-key=$o
 END
+owner_password=$(r)
 secret odin-north north-setup <<END
-password=$(r)
+password=$owner_password
 END
 sh "$charts/proof/certs.sh" "$T/certs" north
 k -n odin-north create secret tls north-tls --cert="$T/certs/north.crt" --key="$T/certs/north.key"
@@ -173,6 +202,11 @@ back() {
   reaches "rolled back"
   [ "$(installed)" = "$first" ] || stop "after the way back the installation says $(installed), before it $first"
 }
+if [ -n "${GUEST:-}" ]; then
+  . "$charts/proof/guest.sh"
+  say "all of it passed"
+  exit 0
+fi
 restore() { k -n odin-north exec -i north-rqlite-0 -c keeper -- sh /scripts/keeper.sh restore "$@"; }
 
 if [ -n "${NEXT:-}" ]; then

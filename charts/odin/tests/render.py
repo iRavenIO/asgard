@@ -141,14 +141,43 @@ files = {name: json.loads(text) for name, text in policy["data"].items()}
 check(sorted(files) == ["models.json", "odin.sign-in.json", "pi.json"], f"the guest's three files {sorted(files)}")
 check(files["pi.json"] == {"plugins": {"sources": ["dir:/opt/odin-sign-in"]}}, f"the guest's pi.json {files['pi.json']}")
 huginn = files["models.json"]["providers"]["huginn"]
-check(huginn["apiKey"] == "!cat /run/odin/key" and huginn["api"] == "openai-completions" and huginn["models"] == [{"id": "claude-sonnet-4-6"}]
-      and "odk_" not in json.dumps(files), f"the models of Huginn, and no secret in the guest's files {huginn}")
-check(files["odin.sign-in.json"] == {"baseURL": "https://north-entry.odin-north.svc:8443", "clientId": "cli_pi_roam", "keyFile": "/run/odin/key",
-                                     "ownerBinding": "heimdall-owner", "roleGroups": True, "refreshMinutes": 5},
+check(huginn == {"baseUrl": "http://127.0.0.1:8181/huginn/v1", "apiKey": "!echo none", "api": "openai-completions", "models": [{"id": "claude-sonnet-4-6"}]},
+      f"the models of Huginn through the proxy, without a key {huginn}")
+check(files["odin.sign-in.json"] == {"baseURL": "https://north-entry.odin-north.svc:8443", "serviceURL": "http://127.0.0.1:8181",
+                                     "clientId": "cli_pi_roam", "deviceAccess": "owner", "ownerBinding": "heimdall-owner", "roleGroups": True, "refreshMinutes": 5},
       f"the settings of the plugin {files['odin.sign-in.json']}")
 deployment = next(o for o in guest if o["kind"] == "Deployment" and o["metadata"]["name"].endswith("-pi-roam"))["spec"]
 pod = deployment["template"]["spec"]
 container = pod["containers"][0]
+traced = load("saga-guest")
+traced_policy = next(o["data"] for o in traced if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
+check(json.loads(traced_policy["odin.sign-in.json"]) == {**files["odin.sign-in.json"], "saga": True},
+      "Saga opt-in only turns the exporter on in the guest's configuration")
+traced_pod = next(o["spec"]["template"]["spec"] for o in traced if o["kind"] == "Deployment")
+check(not any(v["name"] == "saga-key" for v in pod["volumes"]) and
+      next(v["secret"] for v in traced_pod["volumes"] if v["name"] == "saga-key") ==
+      {"secretName": "roam-saga-key", "defaultMode": 288, "items": [{"key": "key", "path": "key"}]},
+      "the guest mounts a separate Saga credential only when configured")
+# Agents run in the container pi-roam, as its user. Whatever can hold a key is mounted in the proxy's container and in no other.
+for case, spec in (("without Saga", pod), ("with Saga", traced_pod)):
+    boxes = {c["name"]: c for c in spec["initContainers"] + spec["containers"]}
+    proxy = boxes["key-proxy"]
+    secrets = {v["name"] for v in spec["volumes"] if "secret" in v or "projected" in v}
+    held = lambda c: {m["name"] for m in c["volumeMounts"]}
+    check(secrets == {"key"} | ({"saga-key"} if case == "with Saga" else set()) and secrets <= held(proxy), f"the proxy holds the keys, {case}: {secrets}")
+    check(set(boxes) == {"prepare-data", "key-proxy", "pi-roam"} and not any(held(proxy) & held(c) for n, c in boxes.items() if n != "key-proxy"),
+          f"no other container mounts a key, or any volume of the proxy, {case}")
+    check(all(m.get("readOnly") for m in proxy["volumeMounts"] if m["name"] != "proxy-tmp") and not any("env" in c and "secret" in json.dumps(c["env"]).lower() or "envFrom" in c for c in boxes.values()),
+          f"the keys are read-only, and in no container's environment, {case}")
+    check(proxy["securityContext"]["runAsUser"] == 101 != spec["securityContext"]["runAsUser"] and "runAsUser" not in boxes["pi-roam"]["securityContext"]
+          and not spec.get("shareProcessNamespace") and not spec.get("hostPID"), f"the proxy has another user and its own processes, {case}")
+    check(proxy["restartPolicy"] == "Always" and spec["initContainers"][-1] is proxy, f"the proxy is a sidecar that is up before Pi Roam, {case}")
+proxied = {n: next(o["data"]["nginx.conf"] for o in docs if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-proxy")) for n, docs in (("plain", guest), ("traced", traced))}
+open_to = {n: re.findall(r"location = (\S+) \{\n\s+if \(\$request_method != (\w+)\) \{ return 405", conf) for n, conf in proxied.items()}
+plain = [("/huginn/v1/chat/completions", "POST"), ("/heimdall/v1/users", "GET"), ("/heimdall/v1/groups", "GET")]
+check(open_to == {"plain": plain, "traced": plain + [("/saga/v1/spans", "POST")]} and all(c.count("proxy_pass ") == len(open_to[n]) for n, c in proxied.items()),
+      f"the proxy opens these routes and no other {open_to}")
+check(all(re.findall(r"listen (.*);", c) == ["127.0.0.1:8181"] for c in proxied.values()), "the proxy listens on loopback only")
 check(deployment["replicas"] == 1 and deployment["strategy"] == {"type": "Recreate"}, "one copy of the guest, and the old one goes before the new one starts")
 check("odin/small-data" not in json.dumps(deployment["template"]["metadata"]["labels"]), "the guest does not reach rqlite")
 check(container["args"] == ["server", "--dir", "/data/pi", "--host", "0.0.0.0", "--port", "8080", "--public-host", "roam.example.org"],
@@ -162,14 +191,24 @@ check(all(mounts.get(f"/etc/pi/{name}") == {"name": "policy", "mountPath": f"/et
 check(pod["securityContext"]["runAsUser"] == 1000 and container["securityContext"]["readOnlyRootFilesystem"] is True,
       "the guest runs as user 1000 with a read-only root")
 init = pod["initContainers"][0]
-check(init["volumeMounts"] == [mounts["/data"]] and init["securityContext"]["runAsUser"] == 0
+uploads = mounts.get("/home/node/.local/share/pi/uploads")
+check(uploads == {"name": "data", "mountPath": "/home/node/.local/share/pi/uploads", "subPath": "pi-roam-uploads"},
+      f"files attached to messages lie on the guest's volume {uploads}")
+check(init["volumeMounts"] == [mounts["/data"], {**uploads, "mountPath": "/uploads"}, mounts["/home/node"]] and init["securityContext"]["runAsUser"] == 0
       and init["securityContext"]["capabilities"] == {"drop": ["ALL"], "add": ["CHOWN", "FOWNER"]},
-      "only the guest's data mount is available to the permission initializer")
+      "only the guest's data and its empty home are available to the permission initializer")
 closed = next(o for o in guest if o["kind"] == "NetworkPolicy" and o["metadata"]["name"].endswith("-pi-roam"))
 check(closed["spec"]["podSelector"]["matchLabels"] == deployment["template"]["metadata"]["labels"], "the guest's network policy names the guest's pods")
 clients = [json.loads(o["data"]["clients.json"]) for o in guest if o["kind"] == "ConfigMap" and "clients.json" in o.get("data", {})]
 check(clients == [[{"id": "cli_pi_roam", "name": "Pi Roam", "redirect_uris": ["https://roam.example.org/_pi-roam/sign-in/odin/callback"],
                     "logout_uris": ["https://roam.example.org/"], "scopes": ["openid", "email", "profile"]}]], f"the guest's client in Heimdall {clients}")
+members_policy = next(o["data"] for o in load("members-guest") if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
+check(json.loads(members_policy["odin.sign-in.json"]) == {**files["odin.sign-in.json"], "deviceAccess": "members"}, "the guest's own machine is the owner's alone, and the members' only when asked")
+muninn = load("muninn-guest")
+muninn_policy = next(o["data"] for o in muninn if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
+check(json.loads(muninn_policy["odin.sign-in.json"]) == {**files["odin.sign-in.json"], "muninn": True}, "Muninn opt-in only turns Muninn on in the guest's configuration")
+muninn_clients = [json.loads(o["data"]["clients.json"]) for o in muninn if o["kind"] == "ConfigMap" and "clients.json" in o.get("data", {})]
+check(muninn_clients == [[{**clients[0][0], "scopes": ["openid", "email", "profile", "muninn.user"]}]], f"with Muninn the guest's client may ask for muninn.user {muninn_clients}")
 readers = [o["metadata"]["name"] for o in guest if o["kind"] == "Deployment" and "ODIN_APP_CLIENTS_FILE" in json.dumps(o)]
 check(readers == ["north-heimdall-members"], f"one service reads the guest's client {readers}")
 

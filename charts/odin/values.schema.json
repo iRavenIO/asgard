@@ -1576,6 +1576,18 @@
                 {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253}
               ]
             },
+            "sagaKeySecretName": {
+              "anyOf": [
+                {"const": ""},
+                {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", "maxLength": 253}
+              ]
+            },
+            "muninn": {
+              "type": "boolean"
+            },
+            "deviceAccess": {
+              "enum": ["owner", "members"]
+            },
             "clientId": {
               "type": "string",
               "pattern": "^cli_[a-z0-9_]{1,40}$"

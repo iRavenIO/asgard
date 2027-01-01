@@ -13,6 +13,7 @@ rqlite on a volume, and an object store of a provider. What follows was not show
 | That the cluster enforces the network policies | That they are rendered |
 | Plain Helm instead of Argo CD | On the same local cluster |
 | A daily copy loaded after the volume is lost | On a local cluster of kind: `charts/proof/local.sh` with `DISK=yes` |
+| The guest Pi Roam (`guests.piRoam`) | On a local cluster of kind, with a scripted model: `charts/proof/local.sh` with `GUEST` |
 
 ## Missing
 

@@ -1,3 +1,79 @@
+{{- /* The doors of the installation that take its keys, as the guest reaches them: on loopback, in a container of their own.
+Every agent of the guest can call them too, so only what the guest needs is here, and no header of the caller's but those named. */}}
+{{- define "odin.guestProxy" }}
+{{- $v := .Values }}
+{{- $url := urlParse (trimSuffix "/" $v.baseURL) }}
+{{- $name := $url.host | splitList ":" | first }}
+{{- $port := trimPrefix $name $url.host | trimPrefix ":" | default (ternary "443" "80" (eq $url.scheme "https")) }}
+{{- $full := $name }}
+{{- if hasSuffix ".svc" $name }}{{ $full = printf "%s.@DOMAIN@" $name }}{{ else if not (contains "." $name) }}{{ $full = printf "%s.@SEARCH@" $name }}{{ end }}
+{{- $routes := list
+  (dict "method" "POST" "path" "/huginn/v1/chat/completions" "key" "service")
+  (dict "method" "GET" "path" "/heimdall/v1/users" "key" "service" "args" "^limit=[0-9]+(&cursor=[^&]*)?$")
+  (dict "method" "GET" "path" "/heimdall/v1/groups" "key" "service") }}
+{{- if $v.guests.piRoam.sagaKeySecretName }}
+{{- $routes = append $routes (dict "method" "POST" "path" "/saga/v1/spans" "key" "saga") }}
+{{- end -}}
+pid /tmp/nginx.pid;
+worker_processes 1;
+error_log /dev/stderr error;
+events { worker_connections 1024; }
+http {
+  access_log off;
+  server_tokens off;
+  default_type application/json;
+  client_body_temp_path /tmp/body;
+  proxy_temp_path /tmp/proxy;
+  fastcgi_temp_path /tmp/fastcgi;
+  uwsgi_temp_path /tmp/uwsgi;
+  scgi_temp_path /tmp/scgi;
+
+  # Huginn bounds bodies and times. An answer may be a stream, so nothing is held back here.
+  client_max_body_size 0;
+  proxy_request_buffering off;
+  proxy_buffering off;
+  proxy_connect_timeout 5s;
+  proxy_read_timeout 3600s;
+  proxy_send_timeout 3600s;
+  proxy_http_version 1.1;
+  resolver @RESOLVER@ valid=10s;
+  resolver_timeout 5s;
+  {{- if eq $url.scheme "https" }}
+  proxy_ssl_server_name on;
+  proxy_ssl_name {{ $name }};
+  proxy_ssl_verify on;
+  proxy_ssl_verify_depth 5;
+  proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+  {{- end }}
+
+  # The keys, written by keys.sh.
+  include /tmp/keys.conf;
+
+  server {
+    listen 127.0.0.1:8181;
+    # A name in a variable is looked up when a request comes.
+    set $installation "{{ $full }}:{{ $port }}";
+    proxy_pass_request_headers off;
+    location = /healthz { return 200; }
+    {{- range $routes }}
+    location = {{ .path }} {
+      if ($request_method != {{ .method }}) { return 405 '{"error":{"code":"method_not_allowed"}}'; }
+      {{- if .args }}
+      if ($args !~ "{{ .args }}") { return 404 '{"error":{"code":"not_found"}}'; }
+      {{- end }}
+      proxy_set_header Host {{ $url.host }};
+      proxy_set_header Connection "";
+      proxy_set_header Accept $http_accept;
+      proxy_set_header Content-Type $content_type;
+      proxy_set_header User-Agent $http_user_agent;
+      proxy_set_header Authorization ${{ .key }}_authorization;
+      proxy_pass {{ $url.scheme }}://$installation{{ .path }}{{ if .args }}$is_args$args{{ end }};
+    }
+    {{- end }}
+    location / { return 404 '{"error":{"code":"not_found"}}'; }
+  }
+}
+{{ end -}}
 {{- if .Values.guests.piRoam.enabled }}
 {{- $v := .Values }}
 {{- $g := $v.guests.piRoam }}
@@ -16,9 +92,19 @@
 {{- $models = append $models $one }}
 {{- end }}
 {{- $pi := dict "plugins" (dict "sources" (list $g.plugin)) }}
-{{- $huginn := dict "baseUrl" (printf "%s/huginn/v1" $base) "api" "openai-completions" "authHeader" true "apiKey" "!cat /run/odin/key" "models" $models }}
+{{- /* The container beside Pi Roam that adds the keys. Pi Roam wants a key for a provider and takes none written out here, so it gets a word that is none. */ -}}
+{{- $proxy := "http://127.0.0.1:8181" }}
+{{- $huginn := dict "baseUrl" (printf "%s/huginn/v1" $proxy) "api" "openai-completions" "apiKey" "!echo none" "models" $models }}
 {{- $modelsFile := dict "providers" (dict "huginn" $huginn) }}
-{{- $odin := dict "baseURL" $base "clientId" $g.clientId "keyFile" "/run/odin/key" "ownerBinding" $g.ownerBinding "roleGroups" $g.roleGroups "refreshMinutes" $g.refreshMinutes }}
+{{- $odin := dict "baseURL" $base "serviceURL" $proxy "clientId" $g.clientId "deviceAccess" $g.deviceAccess "ownerBinding" $g.ownerBinding "roleGroups" $g.roleGroups "refreshMinutes" $g.refreshMinutes }}
+{{- if $g.sagaKeySecretName }}
+  {{- if not $v.products.saga.enabled }}{{ fail "guests.piRoam.sagaKeySecretName needs Saga enabled" }}{{ end }}
+  {{- $_ := set $odin "saga" true }}
+{{- end }}
+{{- if $g.muninn }}
+  {{- if not $v.products.muninn.enabled }}{{ fail "guests.piRoam.muninn needs Muninn enabled" }}{{ end }}
+  {{- $_ := set $odin "muninn" true }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -29,6 +115,17 @@ data:
   pi.json: {{ $pi | toJson | quote }}
   models.json: {{ $modelsFile | toJson | quote }}
   odin.sign-in.json: {{ $odin | toJson | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $v.name }}-pi-roam-proxy
+  labels: {{- $meta | nindent 4 }}
+data:
+  nginx.conf: |
+    {{- include "odin.guestProxy" . | nindent 4 }}
+  entry.sh: {{ .Files.Get "files/entry.sh" | toJson }}
+  keys.sh: {{ .Files.Get "files/keys.sh" | toJson }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -66,7 +163,7 @@ spec:
   template:
     metadata:
       labels: {{- $labels | nindent 8 }}
-      annotations: {odin/config: {{ printf "%s%s%s%s%s" (toJson $pi) (toJson $modelsFile) (toJson $odin) $g.host $g.image | sha256sum }}}
+      annotations: {odin/config: {{ printf "%s%s%s%s%s%s%s%s" (toJson $pi) (toJson $modelsFile) (toJson $odin) $g.host $g.image (include "odin.guestProxy" .) (.Files.Get "files/entry.sh") (.Files.Get "files/keys.sh") | sha256sum }}}
     spec:
       automountServiceAccountToken: false
       {{- include "odin.pod" $c | nindent 6 }}
@@ -74,7 +171,8 @@ spec:
       initContainers:
         - name: prepare-data
           image: {{ $g.image }}
-          command: ["/bin/sh", "-ec", "chown 1000:1000 /data && chmod 00700 /data"]
+          # The folders above the mount of the uploads would be root's if the mount made them, and Pi Roam could write nothing beside it.
+          command: ["/bin/sh", "-ec", "chown 1000:1000 /data /uploads && chmod 00700 /data /uploads && mkdir -p /home/node/.local/share/pi/uploads && chown -R 1000:1000 /home/node/.local"]
           resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 32Mi}}
           securityContext:
             runAsNonRoot: false
@@ -85,6 +183,30 @@ spec:
             capabilities: {drop: [ALL], add: [CHOWN, FOWNER]}
           volumeMounts:
             - {name: data, mountPath: /data, subPath: pi-roam}
+            - {name: data, mountPath: /uploads, subPath: pi-roam-uploads}
+            - {name: home, mountPath: /home/node}
+        # A sidecar: it starts before Pi Roam and ends after it. The keys are here alone. Agents run as Pi Roam's user in Pi Roam's
+        # container, so this one has another user, shares no volume and no process namespace with it, and listens on loopback only.
+        - name: key-proxy
+          image: {{ $v.images.entry }}
+          restartPolicy: Always
+          command: [sh, /etc/odin/keys.sh]
+          startupProbe: {exec: {command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8181/healthz"]}, periodSeconds: 2, failureThreshold: 30}
+          livenessProbe: {exec: {command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8181/healthz"]}, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: proxy, mountPath: /etc/odin, readOnly: true}
+            - {name: proxy-tmp, mountPath: /tmp}
+            - {name: key, mountPath: /run/keys/service, readOnly: true}
+            {{- if $g.sagaKeySecretName }}
+            - {name: saga-key, mountPath: /run/keys/saga, readOnly: true}
+            {{- end }}
       containers:
         - name: pi-roam
           image: {{ $g.image }}
@@ -106,13 +228,20 @@ spec:
             - {name: policy, mountPath: /etc/pi/pi.json, subPath: pi.json, readOnly: true}
             - {name: policy, mountPath: /etc/pi/models.json, subPath: models.json, readOnly: true}
             - {name: policy, mountPath: /etc/pi/odin.sign-in.json, subPath: odin.sign-in.json, readOnly: true}
-            - {name: key, mountPath: /run/odin, readOnly: true}
             - {name: tmp, mountPath: /tmp}
             - {name: home, mountPath: /home/node}
+            # Files attached to messages: Pi Roam keeps them below its home and no setting moves them. They belong to its data.
+            - {name: data, mountPath: /home/node/.local/share/pi/uploads, subPath: pi-roam-uploads}
       volumes:
         - {name: data, persistentVolumeClaim: {claimName: {{ $v.name }}-pi-roam}}
         - {name: policy, configMap: {name: {{ $v.name }}-pi-roam-policy, defaultMode: 292}}
+        - {name: proxy, configMap: {name: {{ $v.name }}-pi-roam-proxy}}
+        - {name: proxy-tmp, emptyDir: {medium: Memory, sizeLimit: 16Mi}}
+        # The group of the pod may read the keys: that is how the user of key-proxy does. Never mount these two, or proxy-tmp, in pi-roam.
         - {name: key, secret: {secretName: {{ $g.keySecretName }}, defaultMode: 288, items: [{key: key, path: key}]}}
+        {{- if $g.sagaKeySecretName }}
+        - {name: saga-key, secret: {secretName: {{ $g.sagaKeySecretName }}, defaultMode: 288, items: [{key: key, path: key}]}}
+        {{- end }}
         - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
         - {name: home, emptyDir: {sizeLimit: 1Gi}}
 {{- if $g.ingress.enabled }}

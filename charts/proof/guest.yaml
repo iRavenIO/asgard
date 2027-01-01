@@ -1,0 +1,16 @@
+# What local.sh adds with GUEST: the products that Pi Roam uses, and one rqlite on a volume to make room for them.
+rqlite: {nodes: 1, storage: {size: 1Gi}}
+# The scripted model provider of the proof is a pod of this cluster.
+lockedSettings: {odin.net.allow_private: true}
+setup: {settings: {saga.capture: facts}}
+products:
+  huginn:
+    enabled: true
+    services:
+      gateway: &small {copies: 1, resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 192Mi}}}
+      catalog: *small
+      meter: *small
+      jobs: *small
+  saga:
+    enabled: true
+    services: {ingest: *small, query: *small, evals: *small}
