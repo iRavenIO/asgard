@@ -162,7 +162,7 @@ helm.sh/hook-delete-policy: before-hook-creation
 {{- define "odin.routes" -}}
 - {product: heimdall, service: auth, path: '^/\.well-known/apple-app-site-association$'}
 - {product: heimdall, service: auth, path: '^/heimdall/(\.well-known|authorize|token|userinfo|revoke|logout)(/|$)'}
-- {product: heimdall, service: auth, path: '^/heimdall/v1/(signin|register|password|me|install)(/|$)'}
+- {product: heimdall, service: auth, path: '^/heimdall/v1/(signin|register|password|me|install|run-credentials)(/|$)'}
 - {product: heimdall, service: members, path: '^/heimdall/v1/(users|user-attributes|groups|members|invites|providers|clients)(/|$)'}
 - {product: heimdall, service: keys, path: '^/heimdall/v1/(keys|key-clients|key-scopes)(/|$)'}
 - {product: odin, service: config, path: '^/odin/v1/(settings|resources|documents|install|brand|portal|products)(/|$)'}
