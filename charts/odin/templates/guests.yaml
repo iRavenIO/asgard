@@ -172,7 +172,9 @@ spec:
         - name: prepare-data
           image: {{ $g.image }}
           # The folders above the mount of the uploads would be root's if the mount made them, and Pi Roam could write nothing beside it.
-          command: ["/bin/sh", "-ec", "chown 1000:1000 /data /uploads && chmod 00700 /data /uploads && mkdir -p /home/node/.local/share/pi/uploads && chown -R 1000:1000 /home/node/.local"]
+          # fsGroup opens every folder of the volume to the group at each start. Pi Roam saves no secret unless its vault's key is private
+          # (0700, and 0600 for the file), so that is set back, before /data is closed to this container too.
+          command: ["/bin/sh", "-ec", "for k in /data/.pi.secrets-key-*; do [ ! -d \"$k\" ] || { chmod 0600 \"$k\"/key && chmod 00700 \"$k\"; }; done; chown 1000:1000 /data /uploads && chmod 00700 /data /uploads && mkdir -p /home/node/.local/share/pi/uploads && chown -R 1000:1000 /home/node/.local"]
           resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 32Mi}}
           securityContext:
             runAsNonRoot: false

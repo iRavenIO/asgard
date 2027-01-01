@@ -192,6 +192,8 @@ check(pod["securityContext"]["runAsUser"] == 1000 and container["securityContext
       "the guest runs as user 1000 with a read-only root")
 init = pod["initContainers"][0]
 uploads = mounts.get("/home/node/.local/share/pi/uploads")
+command = init["command"][-1]
+check(-1 < command.find('chmod 00700 "$k"') < command.find("chmod 00700 /data"), "the vault's key is private again before the initializer loses its way into /data")
 check(uploads == {"name": "data", "mountPath": "/home/node/.local/share/pi/uploads", "subPath": "pi-roam-uploads"},
       f"files attached to messages lie on the guest's volume {uploads}")
 check(init["volumeMounts"] == [mounts["/data"], {**uploads, "mountPath": "/uploads"}, mounts["/home/node"]] and init["securityContext"]["runAsUser"] == 0
