@@ -127,8 +127,9 @@ that holds the keys of the installation; a service; an ingress on `host`; a netw
   hold the small data only. To copy it, scale the guest to 0 first, and take both folders with their owners and modes.
 - **The home folder.** The guest's home is an `emptyDir`: what an agent writes there without a folder of its own is lost when the pod goes.
   The data of Pi Roam itself, what its sessions keep in their own stores and the files attached to messages are on the volume.
-- **The keys.** The Secrets `keySecretName` and `sagaKeySecretName` are mounted only in the sidecar `key-proxy` (nginx, `images.entry`),
-  which has another user and listens on loopback. It adds the key to these requests, replaces any authorization that came with them, and refuses every other:
+- **The keys.** What an agent runs on the guest's own machine runs as the guest's user and reads whatever the guest can. So the Secrets
+  `keySecretName` and `sagaKeySecretName` are mounted only in the sidecar `key-proxy` (nginx, `images.entry`), which has another user and
+  listens on loopback. It adds the key to these requests, replaces any authorization that came with them, and refuses every other:
   `POST /huginn/v1/chat/completions`, `GET /heimdall/v1/users` with `limit` and `cursor`, `GET /heimdall/v1/groups` and, with Saga,
   `POST /saga/v1/spans`. Agents can still send these requests: they can call every model the key may call, read the list of users and
   groups, and write spans. Give the keys no more scopes than named here, and bound the model calls with a ceiling in Huginn. A key
@@ -143,8 +144,9 @@ that holds the keys of the installation; a service; an ingress on `host`; a netw
 - **The three files** are mounted individually as read-only files in `/etc/pi`. Pi Roam checks their ownership and modes, so the chart
   does not expose the symlinks from a ConfigMap directory. Policy changes restart the pod.
 - **The image** comes from the repository `odin-pi-roam`: Node 26.15.1, a pinned Pi Roam, and the plugin at `/opt/odin-sign-in`.
-  `guests.piRoam.plugin` is the source written into `pi.json`. The plugin must know the settings `serviceURL` and `deviceAccess`,
-  which it does from `odin-pi-roam` 0.2.0 on, so change the chart and the image together.
+  `guests.piRoam.plugin` is the source written into `pi.json`. The plugin must know the settings `serviceURL` and `deviceAccess`: an
+  image before `odin-pi-roam` 0.2.0, which wants `keyFile`, does not sign anybody in with this chart, so change the chart and the image
+  together.
 - **Saga traces.** With Saga enabled, set `guests.piRoam.sagaKeySecretName` to a separate Secret whose `key` holds an installation key
   scoped only to `saga.ingest`. Use a guest image with the Saga exporter. Completed runs report linked turns, model requests and tool
   calls with timing and status only, not conversation or tool contents. The exporter is off if the Secret is not configured.
