@@ -26,10 +26,11 @@ It renders and checks the charts without a cluster. It needs `helm`, `yq`, `cran
 the repositories of the products beside this one, for the names and the routes: `charts/tests/products.sh` fetches them. `make data` tests the small data and needs `rqlited`. `make stores`
 needs `docker` or `podman` (`ENGINE`). `charts/proof/local.sh` installs one installation on a cluster of its own, with kind.
 
-The required check compares the charts with the commit of each product in [charts/products.txt](charts/products.txt), so
+The check "Tests" compares the charts with the commit of each product in [charts/products.txt](charts/products.txt), so
 it answers the same for the same commit here. Move a commit there in the pull request that makes the charts follow that
 product, and before a release to the commits of the product's releases. The check "Products" compares with the newest of
-each product, on every pull request and once a day; it is not required.
+each product, on every pull request and once a day. Both are required: when a product moves away from the charts, nothing
+merges until the charts follow it.
 
 ## Licence
 

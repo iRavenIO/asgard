@@ -1973,7 +1973,11 @@
         "brokkr",
         "forseti",
         "vor",
-        "sleipnir"
+        "sleipnir",
+        "bifrost",
+        "dagr",
+        "gleipnir",
+        "mimir"
        ]
       }
      },
@@ -3515,7 +3519,11 @@
             "brokkr",
             "forseti",
             "vor",
-            "sleipnir"
+            "sleipnir",
+            "bifrost",
+            "dagr",
+            "gleipnir",
+            "mimir"
            ]
           }
          }
