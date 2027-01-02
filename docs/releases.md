@@ -2,6 +2,33 @@
 
 What a person who runs Odin has to know. The newest release is first.
 
+## 0.8.0
+
+**New**
+
+- **A run has a credential of its own.** A service that runs agents or programs asks Heimdall for a token for one run: for one user, with a few
+  scopes, at most 60 minutes, and ended with the run. Huginn takes calls and Saga takes spans with it. A run and the runs that it started share one
+  ceiling of cost. The ceiling survives a loss of the cache, and every answer says what is left of it.
+- **Every refusal of Huginn says whether to send the call again**, and how often it was tried already.
+- **Groups from the directory of an organisation.** A provider of the kind `oidc` can name the claim that carries them, and which outside group is
+  which group of Heimdall. They are set anew at each sign-in. A membership given by hand stays.
+- **An auditor**: a role that reads for a time and ends by itself.
+- **Signing keys**: a secret that its owner signs with, sealed for one service.
+- A lost time-based code can be taken off an account.
+- The Pi Roam guest in the chart: its keys in a sidecar, its traces in Saga, more plugins by a value, and who may use its machine.
+- Muninn has an S3 door for tools that speak nothing else. **The chart does not run it yet** ([issue 42](https://github.com/iRavenIO/asgard/issues/42)).
+
+**Know before the upgrade**
+
+- There are new migrations: five in Heimdall, three in Huginn. The upgrade makes a copy of the database first, and after the step `finish` only
+  that copy leads back to 0.7.
+- The upgrade goes from 0.7. An older installation goes to 0.7.0 first.
+- An installation cannot have the name of a product. `sleipnir`, `dagr`, `bifrost`, `gleipnir` and `mimir` are such names now.
+- The file of the deployment can no longer declare a scope of `dagr`, `sleipnir` or `bifrost`: these scopes are in the program now. Take them out of the file.
+- **Upgrade the stores before the installations.** Each installation has more room in the queue now: 64 MiB more, or 16 MiB with `roomOfEach: small`.
+  With the old limit its upgrade stops when it makes the streams. The upgrade of the stores restarts the queue. With one node the queue is away
+  for a moment; what is written meanwhile is sent afterwards.
+
 ## 0.7.0
 
 **Update soon.** This release closes three faults in security. All releases before it have them.
