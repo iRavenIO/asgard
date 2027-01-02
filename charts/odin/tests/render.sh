@@ -20,7 +20,8 @@ helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[
 helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
   --set guests.piRoam.muninn=true,products.muninn.enabled=true | yq -o=json -I=0 'select(. != null)' > "$T/muninn-guest"
 helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' \
-  --set guests.piRoam.deviceAccess=members,guests.piRoam.plugins='{dir:/opt/one,dir:/opt/two}' -s templates/guests.yaml | yq -o=json -I=0 'select(. != null)' > "$T/members-guest"
+  --set guests.piRoam.deviceAccess=members,guests.piRoam.plugins='{dir:/opt/one,dir:/opt/two}' \
+  --set-json 'guests.piRoam.models[0].cost={"input":0.1,"output":0.5,"cacheRead":0.01,"cacheWrite":0.125,"tiers":[{"inputTokensAbove":100000,"input":0.5,"output":2.5,"cacheRead":0.05,"cacheWrite":0.625}]}' -s templates/guests.yaml | yq -o=json -I=0 'select(. != null)' > "$T/members-guest"
 if helm template north "$chart" -f "$1" --set "$guest" --set 'guests.piRoam.models[0].id=claude-sonnet-4-6' --set networkPolicy.enabled=false -s templates/guests.yaml | grep -q 'kind: NetworkPolicy'; then
   echo "FAILED: the guest has a network policy without network policies"; exit 1
 else

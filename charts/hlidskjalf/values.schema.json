@@ -1715,6 +1715,57 @@
            },
            "reasoning": {
             "type": "boolean"
+           },
+           "cost": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+             "input": {
+              "type": "number",
+              "minimum": 0
+             },
+             "output": {
+              "type": "number",
+              "minimum": 0
+             },
+             "cacheRead": {
+              "type": "number",
+              "minimum": 0
+             },
+             "cacheWrite": {
+              "type": "number",
+              "minimum": 0
+             },
+             "tiers": {
+              "type": "array",
+              "items": {
+               "type": "object",
+               "additionalProperties": false,
+               "properties": {
+                "inputTokensAbove": {
+                 "type": "integer",
+                 "minimum": 1
+                },
+                "input": {
+                 "type": "number",
+                 "minimum": 0
+                },
+                "output": {
+                 "type": "number",
+                 "minimum": 0
+                },
+                "cacheRead": {
+                 "type": "number",
+                 "minimum": 0
+                },
+                "cacheWrite": {
+                 "type": "number",
+                 "minimum": 0
+                }
+               }
+              }
+             }
+            }
            }
           }
          }
@@ -3295,6 +3346,57 @@
               },
               "reasoning": {
                "type": "boolean"
+              },
+              "cost": {
+               "type": "object",
+               "additionalProperties": false,
+               "properties": {
+                "input": {
+                 "type": "number",
+                 "minimum": 0
+                },
+                "output": {
+                 "type": "number",
+                 "minimum": 0
+                },
+                "cacheRead": {
+                 "type": "number",
+                 "minimum": 0
+                },
+                "cacheWrite": {
+                 "type": "number",
+                 "minimum": 0
+                },
+                "tiers": {
+                 "type": "array",
+                 "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                   "inputTokensAbove": {
+                    "type": "integer",
+                    "minimum": 1
+                   },
+                   "input": {
+                    "type": "number",
+                    "minimum": 0
+                   },
+                   "output": {
+                    "type": "number",
+                    "minimum": 0
+                   },
+                   "cacheRead": {
+                    "type": "number",
+                    "minimum": 0
+                   },
+                   "cacheWrite": {
+                    "type": "number",
+                    "minimum": 0
+                   }
+                  }
+                 }
+                }
+               }
               }
              }
             }

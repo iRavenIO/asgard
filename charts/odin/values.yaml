@@ -257,6 +257,8 @@ guests:
     refreshMinutes: 5
     # The names Huginn offers (GET /huginn/v1/models), at least one: a compatible endpoint has no catalogue of its own.
     # [{id: claude-sonnet-4-6, name: "Claude Sonnet 4.6", contextWindow: 200000, maxTokens: 64000, reasoning: true}]
+    # cost: what Pi Roam shows beside a chat, in US dollars for a million tokens. Without it every chat shows $0.00. It limits nothing.
+    # {input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, tiers: [{inputTokensAbove: 200000, input: 6, output: 22.5, cacheRead: 0.6, cacheWrite: 7.5}]}
     models: []
     volume: {size: 10Gi, className: ""}
     resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 2Gi}}

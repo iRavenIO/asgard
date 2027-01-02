@@ -121,12 +121,12 @@ that holds the keys of the installation; a service; an ingress on `host`; a netw
   open an owner link. A transfer of ownership in Heimdall does not move that; an owner link (`pi-roam login --link` in the pod) is needed
   then.
 - **The invite page.** Pi Roam's own invite page stays reachable. Closing it is left to the ingress controller.
-- **The volume.** Pi Roam refuses to start if other users can write to the parent of its data directory. An init container makes only
-  the two folders of the guest on its volume, `pi-roam` and `pi-roam-uploads` (files attached to messages), private to user 1000 before
-  Pi Roam starts; it does not change the root of the claim or existing files. **Nothing copies this volume**: the copies of this chart
-  hold the small data only. To copy it, scale the guest to 0 first, and take both folders with their owners and modes.
-- **The home folder.** The guest's home is an `emptyDir`: what an agent writes there without a folder of its own is lost when the pod goes.
-  The data of Pi Roam itself, what its sessions keep in their own stores and the files attached to messages are on the volume.
+- **The volume.** Pi Roam refuses to start if other users can write to the parent of its data directory. An init container makes only the
+  folders of the guest on its volume, `pi-roam`, `pi-roam-uploads` (files attached to messages) and `pi-roam-home`, private to user 1000
+  before Pi Roam starts; it does not change the root of the claim or existing files. **Nothing copies this volume**: the copies of this
+  chart hold the small data only. To copy it, scale the guest to 0 first, and take all three folders with their owners and modes.
+- **The home folder.** The guest's home lies on the same volume, in `pi-roam-home`: what an agent saves there, a plugin it installed among it,
+  outlives a start. It counts in `guests.piRoam.volume.size`, and a full volume stops Pi Roam too.
 - **The keys.** What an agent runs on the guest's own machine runs as the guest's user and reads whatever the guest can. So the Secrets
   `keySecretName` and `sagaKeySecretName` are mounted only in the sidecar `key-proxy` (nginx, `images.entry`), which has another user and
   listens on loopback. It adds the key to these requests, replaces any authorization that came with them, and refuses every other:

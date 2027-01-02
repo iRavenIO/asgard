@@ -192,13 +192,15 @@ check(pod["securityContext"]["runAsUser"] == 1000 and container["securityContext
       "the guest runs as user 1000 with a read-only root")
 init = pod["initContainers"][0]
 uploads = mounts.get("/home/node/.local/share/pi/uploads")
+check(mounts["/home/node"] == {"name": "data", "mountPath": "/home/node", "subPath": "pi-roam-home"} and not any(v["name"] == "home" for v in pod["volumes"]),
+      f"what agents save in their home outlives a start {mounts['/home/node']}")
 command = init["command"][-1]
-check(-1 < command.find('chmod 00700 "$k"') < command.find("chmod 00700 /data"), "the vault's key is private again before the initializer loses its way into /data")
+check(-1 < command.find('chmod 00700 "$k"') < command.find("$h /data /uploads; do chmod 00700"), "the vault's key is private again before the initializer loses its way into /data")
 check(uploads == {"name": "data", "mountPath": "/home/node/.local/share/pi/uploads", "subPath": "pi-roam-uploads"},
       f"files attached to messages lie on the guest's volume {uploads}")
 check(init["volumeMounts"] == [mounts["/data"], {**uploads, "mountPath": "/uploads"}, mounts["/home/node"]] and init["securityContext"]["runAsUser"] == 0
       and init["securityContext"]["capabilities"] == {"drop": ["ALL"], "add": ["CHOWN", "FOWNER"]},
-      "only the guest's data and its empty home are available to the permission initializer")
+      "only the guest's data and its home are available to the permission initializer")
 closed = next(o for o in guest if o["kind"] == "NetworkPolicy" and o["metadata"]["name"].endswith("-pi-roam"))
 check(closed["spec"]["podSelector"]["matchLabels"] == deployment["template"]["metadata"]["labels"], "the guest's network policy names the guest's pods")
 clients = [json.loads(o["data"]["clients.json"]) for o in guest if o["kind"] == "ConfigMap" and "clients.json" in o.get("data", {})]
@@ -207,6 +209,7 @@ check(clients == [[{"id": "cli_pi_roam", "name": "Pi Roam", "redirect_uris": ["h
 members_policy = next(o["data"] for o in load("members-guest") if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
 check(json.loads(members_policy["odin.sign-in.json"]) == {**files["odin.sign-in.json"], "deviceAccess": "members"}, "the guest's own machine is the owner's alone, and the members' only when asked")
 check(json.loads(members_policy["pi.json"]) == {"plugins": {"sources": ["dir:/opt/odin-sign-in", "dir:/opt/one", "dir:/opt/two"]}}, "more plugins come after the sign-in")
+check(json.loads(members_policy["models.json"])["providers"]["huginn"]["models"][0]["cost"]["tiers"][0]["input"] == 0.5, "the price of a model reaches Pi Roam")
 muninn = load("muninn-guest")
 muninn_policy = next(o["data"] for o in muninn if o["kind"] == "ConfigMap" and o["metadata"]["name"].endswith("-pi-roam-policy"))
 check(json.loads(muninn_policy["odin.sign-in.json"]) == {**files["odin.sign-in.json"], "muninn": True}, "Muninn opt-in only turns Muninn on in the guest's configuration")

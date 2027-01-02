@@ -1620,7 +1620,33 @@
                   "name": {"type": "string", "minLength": 1},
                   "contextWindow": {"type": "integer", "minimum": 1},
                   "maxTokens": {"type": "integer", "minimum": 1},
-                  "reasoning": {"type": "boolean"}
+                  "reasoning": {"type": "boolean"},
+                  "cost": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["input", "output", "cacheRead", "cacheWrite"],
+                    "properties": {
+                      "input": {"type": "number", "minimum": 0},
+                      "output": {"type": "number", "minimum": 0},
+                      "cacheRead": {"type": "number", "minimum": 0},
+                      "cacheWrite": {"type": "number", "minimum": 0},
+                      "tiers": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": ["inputTokensAbove", "input", "output", "cacheRead", "cacheWrite"],
+                          "properties": {
+                            "inputTokensAbove": {"type": "integer", "minimum": 1},
+                            "input": {"type": "number", "minimum": 0},
+                            "output": {"type": "number", "minimum": 0},
+                            "cacheRead": {"type": "number", "minimum": 0},
+                            "cacheWrite": {"type": "number", "minimum": 0}
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             },

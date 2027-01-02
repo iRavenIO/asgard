@@ -89,6 +89,7 @@ http {
 {{- with $m.contextWindow }}{{ $_ := set $one "contextWindow" . }}{{ end }}
 {{- with $m.maxTokens }}{{ $_ := set $one "maxTokens" . }}{{ end }}
 {{- if hasKey $m "reasoning" }}{{ $_ := set $one "reasoning" $m.reasoning }}{{ end }}
+{{- with $m.cost }}{{ $_ := set $one "cost" . }}{{ end }}
 {{- $models = append $models $one }}
 {{- end }}
 {{- $pi := dict "plugins" (dict "sources" (concat (list $g.plugin) $g.plugins)) }}
@@ -174,7 +175,16 @@ spec:
           # The folders above the mount of the uploads would be root's if the mount made them, and Pi Roam could write nothing beside it.
           # fsGroup opens every folder of the volume to the group at each start. Pi Roam saves no secret unless its vault's key is private
           # (0700, and 0600 for the file), so that is set back, before /data is closed to this container too.
-          command: ["/bin/sh", "-ec", "for k in /data/.pi.secrets-key-*; do [ ! -d \"$k\" ] || { chmod 0600 \"$k\"/key && chmod 00700 \"$k\"; }; done; chown 1000:1000 /data /uploads && chmod 00700 /data /uploads && mkdir -p /home/node/.local/share/pi/uploads && chown -R 1000:1000 /home/node/.local"]
+          # The home is on the volume too, and agents set its modes. This root may not enter a closed folder of another user, so it takes each
+          # folder above the uploads for itself, from the outside in, and gives them back from the inside out. Nothing else there is touched.
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              for k in /data/.pi.secrets-key-*; do [ ! -d "$k" ] || { chmod 0600 "$k"/key && chmod 00700 "$k"; }; done
+              h=/home/node l=/home/node/.local
+              for d in $h $l $l/share $l/share/pi $l/share/pi/uploads; do [ -d $d ] || mkdir $d; chown 0:0 $d; chmod 00700 $d; done
+              for d in $l/share/pi/uploads $l/share/pi $l/share $l $h /data /uploads; do chmod 00700 $d; chown 1000:1000 $d; done
           resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 32Mi}}
           securityContext:
             runAsNonRoot: false
@@ -186,7 +196,7 @@ spec:
           volumeMounts:
             - {name: data, mountPath: /data, subPath: pi-roam}
             - {name: data, mountPath: /uploads, subPath: pi-roam-uploads}
-            - {name: home, mountPath: /home/node}
+            - {name: data, mountPath: /home/node, subPath: pi-roam-home}
         # A sidecar: it starts before Pi Roam and ends after it. The keys are here alone. Agents run as Pi Roam's user in Pi Roam's
         # container, so this one has another user, shares no volume and no process namespace with it, and listens on loopback only.
         - name: key-proxy
@@ -231,7 +241,8 @@ spec:
             - {name: policy, mountPath: /etc/pi/models.json, subPath: models.json, readOnly: true}
             - {name: policy, mountPath: /etc/pi/odin.sign-in.json, subPath: odin.sign-in.json, readOnly: true}
             - {name: tmp, mountPath: /tmp}
-            - {name: home, mountPath: /home/node}
+            # Agents save files and install plugins below their home, so it lies on the volume and outlives a start.
+            - {name: data, mountPath: /home/node, subPath: pi-roam-home}
             # Files attached to messages: Pi Roam keeps them below its home and no setting moves them. They belong to its data.
             - {name: data, mountPath: /home/node/.local/share/pi/uploads, subPath: pi-roam-uploads}
       volumes:
@@ -245,7 +256,6 @@ spec:
         - {name: saga-key, secret: {secretName: {{ $g.sagaKeySecretName }}, defaultMode: 288, items: [{key: key, path: key}]}}
         {{- end }}
         - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
-        - {name: home, emptyDir: {sizeLimit: 1Gi}}
 {{- if $g.ingress.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
