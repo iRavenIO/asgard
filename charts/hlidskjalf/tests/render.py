@@ -1,5 +1,5 @@
 """The render tests of charts/hlidskjalf. Every rendered Application is also given to the chart it names."""
-import copy, re, json, pathlib, subprocess, sys, tempfile
+import copy, re, json, pathlib, shutil, subprocess, sys, tempfile
 import yaml
 
 CHART = pathlib.Path(__file__).resolve().parent.parent
@@ -210,6 +210,16 @@ copy_job = next(json.dumps(d) for d in made if d["kind"] == "CronJob" and "key-s
 check("without RustFS nothing of it is made", not [d["metadata"]["name"] for d in made if d["metadata"]["name"].startswith("stores-object-store")])
 check("the key service is copied to the store of your own", '"https://s3.example"' in copy_job and '"own-keys"' in copy_job and '"eu-1"' in copy_job, copy_job)
 check("the small queue reaches the programs and the server", given(x["odin-north"])["stores"]["queue"].get("size") == "small" and "max_file: 1712324608" in json.dumps(made))
+with tempfile.TemporaryDirectory() as folder:
+    # A release with more streams changes only this number, and the nodes read their file at the start.
+    other = shutil.copytree(CHARTS / "stores", pathlib.Path(folder) / "stores")
+    helpers = other / "templates/_helpers.tpl"
+    helpers.write_text(helpers.read_text().replace("1712324608", "1712324609"))
+    source = x["hlidskjalf-stores"]
+    code, later, err = helm(other, given(source), source["spec"]["source"]["helm"]["releaseName"], source["spec"]["destination"]["namespace"])
+    marks = [next((d["spec"]["template"]["metadata"]["annotations"]["odin/config"] for d in docs
+                   if d and d["kind"] == "StatefulSet" and d["metadata"]["name"] == "stores-nats"), "") for docs in (made, later)]
+    check("another limit of the queue restarts its nodes", code == 0 and all(marks) and marks[0] != marks[1], err or str(marks))
 v["stores"]["nats"]["storage"] = "1Gi"
 refused("a small queue still too small", v, "stores.nats.storage")
 
