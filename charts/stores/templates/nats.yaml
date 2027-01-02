@@ -106,7 +106,7 @@ spec:
     metadata:
       labels: {{- include "stores.labels" $c | nindent 8 }}
       # A change of the list restarts the nodes one after the other. A new password in a Secret needs a restart by hand.
-      annotations: {odin/config: {{ list $v $read | toJson | sha256sum }}}
+      annotations: {odin/config: {{ list $v $read (include "stores.queueRoom" .) | toJson | sha256sum }}}
     spec:
       {{- include "stores.pod" $c | nindent 6 }}
       terminationGracePeriodSeconds: 60
