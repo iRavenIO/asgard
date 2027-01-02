@@ -199,6 +199,9 @@ check(uploads == {"name": "data", "mountPath": "/home/node/.local/share/pi/uploa
 check(init["volumeMounts"] == [mounts["/data"], {**uploads, "mountPath": "/uploads"}, mounts["/home/node"]] and init["securityContext"]["runAsUser"] == 0
       and init["securityContext"]["capabilities"] == {"drop": ["ALL"], "add": ["CHOWN", "FOWNER"]},
       "only the guest's data and its empty home are available to the permission initializer")
+outward = next(o["spec"] for o in install if o["kind"] == "NetworkPolicy" and o["metadata"]["name"].endswith("-outward"))
+check({"key": "odin/outward", "operator": "DoesNotExist"} in outward["podSelector"]["matchExpressions"] and
+      "odin/outward" not in deployment["template"]["metadata"]["labels"], "pods with a way out of their own are left out of the common one, and this chart's guest is not")
 closed = next(o for o in guest if o["kind"] == "NetworkPolicy" and o["metadata"]["name"].endswith("-pi-roam"))
 check(closed["spec"]["podSelector"]["matchLabels"] == deployment["template"]["metadata"]["labels"], "the guest's network policy names the guest's pods")
 clients = [json.loads(o["data"]["clients.json"]) for o in guest if o["kind"] == "ConfigMap" and "clients.json" in o.get("data", {})]

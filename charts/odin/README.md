@@ -377,7 +377,8 @@ another), `monitoring` on:
 - With `rqlite.apart: true` and a machine gone for good, the nodes cannot form a cluster again after a full stop.
 - Switching `stores.keyService.outside` on for an installed release takes two upgrades: the migration jobs need the right
   that the first one makes. A key service outside gets each service's own token, and each service may then review tokens.
-- Services may call every pod in the cluster: providers and webhooks can be there.
+- Services may call every pod in the cluster: providers and webhooks can be there. A guest from a chart of its own that lets
+  people name addresses should reach less: give its pods the label `odin/outward: own` and a network policy for the way out.
 - Pods call each other through `baseURL`, so they must be able to reach it.
 - Keep `networkPolicy.enabled` true, on a network that enforces policies: without it any pod can reach the services directly and
   write a false caller's address. With `entry.behindProxy` name the ingress in `entry.from` as well: whoever else reaches the entry
